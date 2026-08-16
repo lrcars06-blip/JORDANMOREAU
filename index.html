@@ -1,0 +1,1857 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Jordan Moreau — Massage à domicile · Côte d'Azur</title>
+<meta name="description" content="Jordan Moreau, masseur à domicile sur la Côte d'Azur, de Menton à Cannes. Sept massages au choix, 100 € de l'heure, déplacement inclus. Réservation en ligne.">
+<!--
+════════════════════════════════════════════════════════════════════
+  SITE — JORDAN MOREAU · MASSAGE À DOMICILE  (v6)
+  Fond : DESCENTE AÉRIENNE PILOTÉE PAR LE SCROLL (5 écrans)
+
+  ACCUEIL : la MER à l'horizon (couchant), la forêt qui descend vers
+  la côte, la villa au premier plan dans sa clairière.
+  FINALE : plan serré tenu sur le masseur et sa cliente, pergola,
+  bougies, lumière chaude.
+
+  ANTI-SACCADES (v6) :
+  - near-plane 2 / far 7000  → supprime le scintillement (z-fighting)
+    de la villa visible à l'accueil
+  - zéro allocation mémoire par frame (plus de micro-pauses GC)
+  - matrices des objets statiques figées (économie CPU par frame)
+  - mise à jour de l'altitude seulement quand la valeur change
+  - halo du soleil réduit, résolution plafonnée à 1.5× et adaptative
+
+  DEUX MODES DE FOND, AUTOMATIQUES :
+  A) Scène 3D générée en temps réel (Three.js) — marche tel quel.
+  B) Vidéo IA déposée en assets/videos/descente.mp4 → scrub au scroll.
+     Ré-encodage indispensable (une image-clé par frame) :
+     ffmpeg -i source.mp4 -an -vf "scale=1920:-2" -c:v libx264 \
+       -preset slow -crf 20 -g 1 -pix_fmt yuv420p \
+       -movflags +faststart assets/videos/descente.mp4
+
+  À PERSONNALISER :
+  ⚠️ 1. E-mail de réception des réservations → bloc CONFIG (bas du fichier)
+  ✏️ 2. Les 7 massages → cartes + <option> du formulaire
+  🌲 3. Densité de la forêt / performances → bloc RÉGLAGES DÉCOR
+════════════════════════════════════════════════════════════════════
+-->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
+<style>
+:root{
+  --rouge:#d2703a;   /* orange rouille, comme le ciel du couchant */
+  --rouge-2:#9c4a1e;
+  --noir:#04070d;
+  --ivoire:#f4f1ea;
+  --gris:rgba(244,241,234,.55);
+  --bord:rgba(244,241,234,.14);
+  color-scheme:dark;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  background:var(--noir);color:var(--ivoire);
+  font:16px/1.65 "Helvetica Neue",Helvetica,Arial,sans-serif;
+  -webkit-font-smoothing:antialiased;overflow-x:hidden;
+}
+::selection{background:var(--rouge);color:#fff}
+a{color:inherit}
+
+/* ── Fond fixe : scène 3D ou vidéo scrubbée ─────────────────── */
+.bg-stack{position:fixed;inset:0;z-index:0;overflow:hidden;background:var(--noir)}
+.bg-fallback{position:absolute;inset:0;
+  background:
+    radial-gradient(900px 420px at 62% 26%, rgba(255,120,60,.3), transparent 62%),
+    linear-gradient(180deg,#12294a 0%,#1c4a63 22%,#1d3a2e 48%,#173023 66%,#0a1510 82%,#04070d 100%);
+}
+#bg3d,#scrubVideo{position:absolute;inset:0;width:100%;height:100%;
+  object-fit:cover;opacity:0;transition:opacity .9s ease}
+#bg3d.on,#scrubVideo.on{opacity:1}
+#finalVideo{position:absolute;inset:0;width:100%;height:100%;
+  object-fit:cover;object-position:center 42%;opacity:0}
+.bg-dim{position:absolute;inset:0;background:#04060b;opacity:0;transition:opacity .9s ease}
+body[data-scene="leger"]   .bg-dim{opacity:.14}
+body[data-scene="voile"]   .bg-dim{opacity:.5}
+body[data-scene="reserve"] .bg-dim{opacity:.36}
+body[data-scene="sombre"]  .bg-dim{opacity:.74}
+.bg-vignette{position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(180deg,rgba(3,5,10,.5) 0%,rgba(3,5,10,.1) 42%,rgba(3,5,10,.55) 100%)}
+
+/* ── UI fixe (héritage Horizon) ─────────────────────────────── */
+.side-menu{position:fixed;left:28px;top:50%;transform:translateY(-50%);z-index:5;
+  display:flex;flex-direction:column;align-items:center;gap:26px;visibility:hidden}
+.menu-icon{display:flex;flex-direction:column;gap:5px}
+.menu-icon span{display:block;width:22px;height:2px;background:var(--ivoire);opacity:.85}
+.menu-icon span:nth-child(2){width:14px;background:var(--rouge)}
+.vertical-text{writing-mode:vertical-rl;letter-spacing:.42em;font-size:.62rem;
+  color:var(--gris);text-transform:uppercase}
+.scroll-progress{position:fixed;left:50%;transform:translateX(-50%);bottom:26px;z-index:5;
+  display:flex;align-items:center;gap:14px;visibility:hidden}
+.scroll-text{font-size:.6rem;letter-spacing:.4em;color:var(--gris);white-space:nowrap}
+.progress-track{width:150px;height:2px;background:rgba(244,241,234,.18);overflow:hidden;border-radius:2px}
+.progress-fill{height:100%;width:0;background:var(--rouge);box-shadow:0 0 12px rgba(210,112,58,.7)}
+.section-counter{font-size:.68rem;letter-spacing:.22em;color:var(--gris);font-variant-numeric:tabular-nums}
+.altitude{position:fixed;right:26px;top:50%;transform:translateY(-50%);z-index:5;
+  display:flex;flex-direction:column;align-items:flex-end;gap:4px;visibility:hidden}
+.altitude .alt-val{font-size:.9rem;font-weight:700;letter-spacing:.14em;color:var(--ivoire);
+  font-variant-numeric:tabular-nums}
+.altitude .alt-lbl{font-size:.55rem;letter-spacing:.4em;color:var(--gris);text-transform:uppercase}
+@media(max-width:720px){
+  .side-menu{left:14px}
+  .vertical-text{display:none}
+  .progress-track{width:100px}
+  .altitude{right:14px}
+}
+
+
+/* ── Sélecteur de langue (petit onglet) ─────────────────────── */
+.lang-switch{position:fixed;top:20px;right:22px;z-index:7}
+.lang-btn{display:flex;align-items:center;gap:8px;background:rgba(6,10,16,.72);
+  border:1px solid var(--bord);color:var(--ivoire);font:inherit;font-size:.72rem;
+  letter-spacing:.18em;padding:9px 14px;border-radius:999px;cursor:pointer;text-transform:uppercase}
+.lang-btn:hover{border-color:var(--rouge)}
+.lang-menu{display:none;position:absolute;right:0;top:calc(100% + 8px);min-width:175px;
+  background:rgba(6,10,16,.94);border:1px solid var(--bord);border-radius:14px;
+  padding:6px;flex-direction:column;gap:2px}
+.lang-switch.open .lang-menu{display:flex}
+.lang-menu button{background:none;border:none;color:var(--ivoire);font:inherit;
+  font-size:.86rem;text-align:left;padding:9px 12px;border-radius:9px;cursor:pointer}
+.lang-menu button:hover{background:rgba(210,112,58,.16)}
+.lang-menu button.actif{color:var(--rouge);font-weight:700}
+@media(max-width:720px){.lang-switch{top:14px;right:14px}}
+
+/* ── Sur-titre du hero : le nom, petit mais épais, même écriture ── */
+.mega-name{color:var(--rouge);font-weight:800;text-transform:uppercase;
+  font-size:clamp(.95rem,2.2vw,1.5rem);letter-spacing:.35em;margin-bottom:14px;
+  text-shadow:0 0 30px rgba(210,112,58,.3)}
+
+/* ── Polices et réglages par écriture ───────────────────────── */
+#bookingForm{text-align:left}
+html[lang="ja"] body{font-family:"Hiragino Kaku Gothic ProN","Hiragino Sans","Yu Gothic","Meiryo","Noto Sans JP",sans-serif}
+html[lang="ja"] .kicker{letter-spacing:.22em}
+html[lang="ar"] body{font-family:"Geeza Pro","Segoe UI","Tahoma","Noto Naskh Arabic",sans-serif}
+html[lang="ar"] .kicker{letter-spacing:.04em}
+html[lang="ar"] .mega{letter-spacing:0}
+html[lang="ar"] .mega-name{letter-spacing:.06em}
+html[lang="ar"] .btn,html[lang="ar"] .chip,html[lang="ar"] label{letter-spacing:.02em}
+html[lang="ar"] .mega .line-sub{letter-spacing:0}
+html[lang="ar"] .ch{letter-spacing:0}
+html[lang="ar"] .tarif-note,html[lang="ar"] .subtitle-line{letter-spacing:0}
+html[lang="ru"] body,html[lang="uk"] body{font-family:"Segoe UI","Helvetica Neue",Helvetica,Arial,sans-serif}
+html[dir="rtl"] #bookingForm{text-align:right}
+html[dir="rtl"] .lang-menu button{text-align:right}
+
+
+/* ── Galerie photos / vidéos ────────────────────────────────── */
+.galerie-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));
+  gap:14px;margin-top:36px}
+.media{border:1px solid var(--bord);border-radius:16px;overflow:hidden;
+  background:#05070c;aspect-ratio:1/1;margin:0}
+.media img,.media video{width:100%;height:100%;object-fit:cover;display:block}
+
+#massages .inner{text-align:right}
+#massages .tarif-bandeau{justify-content:flex-end}
+#massages .cards,#massages .card{text-align:left}
+html[dir="rtl"] #massages .inner{text-align:left}
+
+/* ── Sections ────────────────────────────────────────────────── */
+main{position:relative;z-index:1}
+.panel{min-height:100vh;display:flex;align-items:center;position:relative;
+  padding:clamp(90px,14vh,150px) 6vw}
+.inner{width:100%;max-width:1180px;margin:0 auto}
+.centered .inner{text-align:center}
+.centered .cta-row{justify-content:center}
+
+.kicker{font-size:.68rem;letter-spacing:.45em;text-transform:uppercase;
+  color:var(--gris);margin-bottom:22px}
+.mega{font-weight:900;text-transform:uppercase;color:var(--rouge);
+  line-height:.94;letter-spacing:.01em;
+  text-shadow:0 0 70px rgba(210,112,58,.28)}
+h1.mega{font-size:clamp(2.9rem,11.5vw,8.6rem)}
+h2.mega{font-size:clamp(2rem,6.5vw,4.4rem);margin-bottom:26px}
+h2.mega-xl{font-size:clamp(2.7rem,10.5vw,7.6rem)}
+.mega .line{display:block;overflow:hidden;padding-bottom:.07em;margin-bottom:-.07em}
+.mega .line-sub{font-size:.56em;letter-spacing:.2em;margin-top:.12em}
+.ch{display:inline-block;white-space:pre}
+
+.sub{margin-top:26px}
+.subtitle-line{font-weight:300;font-size:clamp(1.02rem,2vw,1.3rem);color:var(--ivoire)}
+.lead{max-width:56ch;color:var(--gris);font-weight:300;
+  font-size:clamp(1rem,1.5vw,1.12rem)}
+.centered .lead{margin-left:auto;margin-right:auto}
+
+.cta-row{margin-top:38px;display:flex;gap:16px;justify-content:center;flex-wrap:wrap}
+.btn{display:inline-block;background:var(--rouge);color:#fff;text-decoration:none;
+  border:none;cursor:pointer;font:inherit;font-weight:700;letter-spacing:.16em;
+  text-transform:uppercase;font-size:.78rem;padding:17px 34px;border-radius:999px;
+  box-shadow:0 10px 34px rgba(210,112,58,.35);
+  transition:transform .2s ease,box-shadow .2s ease}
+.btn:hover{transform:translateY(-2px);box-shadow:0 14px 42px rgba(210,112,58,.5)}
+.btn[disabled]{opacity:.55;cursor:wait;transform:none}
+.btn-ghost{background:transparent;border:1px solid var(--bord);box-shadow:none;color:var(--ivoire)}
+.btn-ghost:hover{border-color:var(--rouge);box-shadow:none}
+.btn:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{
+  outline:2px solid var(--rouge);outline-offset:3px}
+
+/* NB : aucun backdrop-filter (source majeure de saccades sur WebGL) */
+.chips{display:flex;flex-wrap:wrap;gap:10px;margin-top:30px}
+.chip{border:1px solid var(--bord);border-radius:999px;padding:8px 16px;
+  font-size:.72rem;letter-spacing:.18em;text-transform:uppercase;color:var(--ivoire);
+  background:rgba(8,12,20,.78)}
+
+.tarif-bandeau{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;margin:4px 0 34px}
+.tarif-prix{font-size:clamp(1.7rem,4vw,2.7rem);font-weight:900;color:var(--ivoire)}
+.tarif-prix b{color:var(--rouge)}
+.tarif-note{color:var(--gris);font-size:.85rem;letter-spacing:.06em}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(235px,1fr));gap:14px}
+.card{border:1px solid var(--bord);border-radius:16px;padding:24px 22px;
+  background:rgba(8,12,20,.82);
+  display:flex;flex-direction:column;gap:10px;
+  transition:border-color .25s ease,transform .25s ease}
+.card:hover{border-color:rgba(210,112,58,.55);transform:translateY(-3px)}
+.card .num{font-size:.62rem;letter-spacing:.3em;color:var(--rouge)}
+.card h3{font-size:.95rem;letter-spacing:.16em;text-transform:uppercase;font-weight:700}
+.card p{color:var(--gris);font-size:.86rem;font-weight:300;flex:1}
+.card .prix{color:var(--rouge);font-weight:700;font-size:.82rem;letter-spacing:.14em}
+
+/* Formulaire translucide : l'animation reste visible derrière */
+#reserver .inner{max-width:860px}
+.form-wrap{border:1px solid rgba(244,241,234,.2);border-radius:20px;
+  background:rgba(6,10,16,.52);
+  padding:clamp(24px,4vw,40px);margin:10px auto 0}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+@media(max-width:760px){.grid2{grid-template-columns:1fr}}
+.field{display:flex;flex-direction:column;gap:8px}
+.field.full{grid-column:1/-1}
+label{font-size:.62rem;letter-spacing:.3em;text-transform:uppercase;color:var(--gris)}
+input,select,textarea{background:rgba(244,241,234,.07);border:1px solid rgba(244,241,234,.22);
+  border-radius:12px;color:var(--ivoire);font:inherit;padding:14px 16px;outline:none;
+  width:100%;transition:border-color .2s,box-shadow .2s}
+input:focus,select:focus,textarea:focus{border-color:var(--rouge);
+  box-shadow:0 0 0 3px rgba(210,112,58,.18)}
+textarea{min-height:100px;resize:vertical}
+.form-foot{display:flex;align-items:center;gap:22px;flex-wrap:wrap;margin-top:26px}
+.recap-prix{font-size:.8rem;letter-spacing:.14em;color:var(--gris)}
+.recap-prix b{color:var(--rouge);font-size:1.05rem}
+.mailto-alt{color:var(--gris);font-size:.82rem;text-decoration:underline;text-underline-offset:4px}
+.mailto-alt:hover{color:var(--ivoire)}
+.status{display:none;margin-top:20px;padding:16px 18px;border-radius:12px;font-size:.9rem;border:1px solid}
+.status.ok{display:block;border-color:rgba(80,220,140,.4);background:rgba(40,160,90,.12);color:#9fe8bf}
+.status.info{display:block;border-color:rgba(255,190,80,.4);background:rgba(200,140,40,.12);color:#ffd9a0}
+
+footer{position:relative;z-index:1;border-top:1px solid var(--bord);
+  background:rgba(4,7,13,.88);
+  padding:34px 6vw;display:flex;gap:10px 30px;flex-wrap:wrap;
+  justify-content:space-between;color:var(--gris);font-size:.8rem;letter-spacing:.08em}
+footer a{text-decoration:none}
+footer a:hover{color:var(--ivoire)}
+
+@media (prefers-reduced-motion: reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body data-scene="leger">
+
+<!-- ═══ FOND : descente aérienne synchronisée au scroll ═══ -->
+<div class="bg-stack" aria-hidden="true">
+  <div class="bg-fallback"></div>
+  <canvas id="bg3d"></canvas>
+  <video id="scrubVideo" muted playsinline preload="auto">
+    <source src="assets/videos/descente.mp4" type="video/mp4">
+  </video>
+  <!-- Le plan final RÉEL : la vraie séance filmée remplace les
+       personnages 3D quand la descente atteint la table. -->
+  <video id="finalVideo" muted loop playsinline preload="metadata"
+         poster="poster-finale.jpg"
+         src="scene-finale.mp4"></video>
+  <div class="bg-dim"></div>
+  <div class="bg-vignette"></div>
+</div>
+
+<!-- ═══ SÉLECTEUR DE LANGUE ═══ -->
+<div class="lang-switch" id="langSwitch">
+  <button class="lang-btn" id="langBtn" aria-haspopup="listbox" aria-label="Choisir la langue">🌐 <span id="langCur">FR</span></button>
+  <div class="lang-menu" id="langMenu" role="listbox">
+    <button data-lang="fr" class="actif">Français</button>
+    <button data-lang="en">English</button>
+    <button data-lang="it">Italiano</button>
+    <button data-lang="ru">Русский</button>
+    <button data-lang="uk">Українська</button>
+    <button data-lang="ar">العربية</button>
+    <button data-lang="ja">日本語</button>
+  </div>
+</div>
+
+<!-- ═══ UI FIXE ═══ -->
+<aside class="side-menu" id="sideMenu">
+  <a href="#hero" class="menu-icon" aria-label="Revenir en haut de page">
+    <span></span><span></span><span></span>
+  </a>
+  <div class="vertical-text" data-i18n="ui.cote">Côte d'Azur</div>
+</aside>
+
+<div class="scroll-progress" id="scrollProgress">
+  <div class="scroll-text" data-i18n="ui.scroll">Scroll</div>
+  <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+  <div class="section-counter" id="sectionCounter">01 / 05</div>
+</div>
+
+<div class="altitude" id="altitude">
+  <span class="alt-val" id="altVal">260 m</span>
+  <span class="alt-lbl" data-i18n="ui.alt">Altitude</span>
+</div>
+
+<main>
+
+  <!-- ═══ 1. HERO — la mer à l'horizon, la forêt, la villa ═══ -->
+  <section class="panel centered" id="hero" data-scene="leger">
+    <div class="inner">
+      <p class="kicker" data-i18n="hero.kicker">Masseur à domicile · Côte d'Azur</p>
+      <p class="mega-name">Jordan Moreau</p>
+      <h1 class="mega">
+        <span class="line" data-i18n="hero.t1">Massage</span>
+        <span class="line" data-i18n="hero.t2">à domicile</span>
+      </h1>
+      <div class="sub">
+        <p class="subtitle-line" data-i18n="hero.s1">La détente vient à vous.</p>
+        <p class="subtitle-line" data-i18n="hero.s2">De la mer à la forêt, descendez jusqu'à la table.</p>
+      </div>
+      <div class="cta-row">
+        <a class="btn" href="#reserver" data-i18n="hero.cta1">Réserver · 100&nbsp;€&nbsp;/&nbsp;h</a>
+        <a class="btn btn-ghost" href="#massages" data-i18n="hero.cta2">Les 7 massages</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══ 2. À DOMICILE ═══ -->
+  <section class="panel" id="domicile" data-scene="leger">
+    <div class="inner">
+      <p class="kicker" data-reveal data-i18n="dom.kicker">Chez vous</p>
+      <h2 class="mega">
+        <span class="line" data-i18n="dom.t1">À domicile,</span>
+        <span class="line" data-i18n="dom.t2">vraiment.</span>
+      </h2>
+      <p class="lead" data-reveal data-i18n="dom.p1">
+        J'arrive avec la table professionnelle, les huiles chaudes et le linge.
+        Vous n'avez rien à préparer : en dix minutes, votre salon, votre
+        terrasse ou le bord de votre piscine devient un espace de soin.
+      </p>
+      <p class="lead" data-reveal data-i18n="dom.p2" style="margin-top:14px">
+        Villas, appartements, hôtels et bateaux — le déplacement est inclus dans le tarif.
+      </p>
+      <div class="chips" data-reveal>
+        <span class="chip">Menton</span>
+        <span class="chip">Roquebrune</span>
+        <span class="chip">Monaco</span>
+        <span class="chip">Èze</span>
+        <span class="chip">Nice</span>
+        <span class="chip">Antibes</span>
+        <span class="chip">Cannes</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══ 3. LES 7 MASSAGES ═══ -->
+  <section class="panel" id="massages" data-scene="voile">
+    <div class="inner">
+      <p class="kicker" data-reveal data-i18n="mas.kicker">La carte</p>
+      <h2 class="mega"><span class="line" data-i18n="mas.t1">Sept massages</span></h2>
+
+      <div class="tarif-bandeau" data-reveal>
+        <span class="tarif-prix"><b>100&nbsp;€</b> <span data-i18n="mas.heure">/ heure</span></span>
+        <span class="tarif-note" data-i18n="mas.note1">Tarif unique, déplacement inclus · 1 h 30 → 150 € · 2 h → 200 €</span>
+      </div>
+
+      <!-- ✏️ Liste des 7 massages : remplacez dans le bloc I18N du script. -->
+      <div class="cards">
+        <div class="card" data-reveal><span class="num">01</span><h3 data-i18n="m1">Californien</h3>
+          <p data-i18n="d1">Longues manœuvres enveloppantes à l'huile chaude. La référence de la détente profonde.</p>
+          <span class="prix" data-i18n="prixh">100&nbsp;€ / h</span></div>
+        <div class="card" data-reveal><span class="num">02</span><h3 data-i18n="m2">Balinais</h3>
+          <p data-i18n="d2">Pressions appuyées, lissages et étirements hérités de la tradition indonésienne.</p>
+          <span class="prix" data-i18n="prixh">100&nbsp;€ / h</span></div>
+        <div class="card" data-reveal><span class="num">03</span><h3 data-i18n="m3">Suédois</h3>
+          <p data-i18n="d3">Massage musculaire tonique : dénoue les tensions et relance la récupération.</p>
+          <span class="prix" data-i18n="prixh">100&nbsp;€ / h</span></div>
+        <div class="card" data-reveal><span class="num">04</span><h3 data-i18n="m4">Deep tissue</h3>
+          <p data-i18n="d4">Travail lent et profond des tissus, pour les sportifs et les tensions chroniques.</p>
+          <span class="prix" data-i18n="prixh">100&nbsp;€ / h</span></div>
+        <div class="card" data-reveal><span class="num">05</span><h3 data-i18n="m5">Shirotchampi</h3>
+          <p data-i18n="d5">Massage crânien indien : cuir chevelu, nuque et épaules. Idéal contre le stress.</p>
+          <span class="prix" data-i18n="prixh">100&nbsp;€ / h</span></div>
+        <div class="card" data-reveal><span class="num">06</span><h3 data-i18n="m6">Pierres chaudes</h3>
+          <p data-i18n="d6">La chaleur des pierres volcaniques diffuse un relâchement musculaire total.</p>
+          <span class="prix" data-i18n="prixh">100&nbsp;€ / h</span></div>
+        <div class="card" data-reveal><span class="num">07</span><h3 data-i18n="m7">Réflexologie plantaire</h3>
+          <p data-i18n="d7">Stimulation des zones réflexes du pied pour rééquilibrer l'ensemble du corps.</p>
+          <span class="prix" data-i18n="prixh">100&nbsp;€ / h</span></div>
+      </div>
+
+      <p class="tarif-note" data-reveal data-i18n="mas.note2" style="margin-top:22px">
+        Chaque soin est ajusté à vos besoins après un court échange en début de séance.
+      </p>
+    </div>
+  </section>
+
+  <!-- ═══ 4. ARRIVÉE — plein cadre sur le soin, texte seul, centré ═══ -->
+  <section class="panel centered" id="arrivee" data-scene="leger">
+    <div class="inner">
+      <p class="kicker" data-reveal data-i18n="arr.kicker">Vous y êtes</p>
+      <h2 class="mega mega-xl">
+        <span class="line" data-i18n="arr.t1">Massage</span>
+        <span class="line" data-i18n="arr.t2">à domicile</span>
+        <span class="line line-sub" data-i18n="arr.t3">Côte d'Azur</span>
+      </h2>
+      <div class="cta-row" data-reveal>
+        <a class="btn btn-ghost" href="#reserver" data-i18n="arr.cta">Réserver&nbsp;↓</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══ 5. GALERIE — vraies photos et vidéos des séances ═══ -->
+  <section class="panel centered" id="galerie" data-scene="voile">
+    <div class="inner">
+      <p class="kicker" data-reveal data-i18n="gal.kicker">En vrai, chez mes clients</p>
+      <h2 class="mega"><span class="line" data-i18n="gal.btn">Photos &amp; vidéos</span></h2>
+      <div class="galerie-grid" id="galerieGrid">
+        <figure class="media" data-reveal><img src="photo-1.jpg" alt="Massage à domicile en terrasse, Côte d'Azur" loading="eager"></figure>
+        <figure class="media" data-reveal><video src="video-1.mp4#t=0.01" poster="poster-1.jpg" controls playsinline preload="metadata"></video></figure>
+        <figure class="media" data-reveal><img src="photo-2.jpg" alt="Séance de massage sous la pergola" loading="eager"></figure>
+        <figure class="media" data-reveal><video src="video-2.mp4#t=0.01" poster="poster-2.jpg" controls playsinline preload="metadata"></video></figure>
+        <figure class="media" data-reveal><video src="video-3.mp4#t=0.01" poster="poster-3.jpg" controls playsinline preload="metadata"></video></figure>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══ 6. RÉSERVER — carte translucide, la scène reste visible ═══ -->
+  <section class="panel centered" id="reserver" data-scene="reserve">
+    <div class="inner">
+      <p class="kicker" data-reveal data-i18n="res.kicker">Réservation</p>
+      <h2 class="mega"><span class="line" data-i18n="res.t1">Réserver</span></h2>
+      <p class="lead" data-reveal data-i18n="res.lead">
+        Votre demande est envoyée directement par e-mail à Jordan, qui vous
+        confirme le créneau sous 24 h.
+      </p>
+
+      <div class="form-wrap" data-reveal>
+        <form id="bookingForm" novalidate>
+          <div class="grid2">
+            <div class="field">
+              <label for="nom" data-i18n="f.nom">Nom et prénom</label>
+              <input id="nom" name="nom" type="text" required autocomplete="name" placeholder="Votre nom" data-i18n-ph="ph.nom">
+            </div>
+            <div class="field">
+              <label for="telephone" data-i18n="f.tel">Téléphone</label>
+              <input id="telephone" name="telephone" type="tel" required autocomplete="tel" placeholder="06 12 34 56 78">
+            </div>
+            <div class="field">
+              <label for="email" data-i18n="f.email">E-mail</label>
+              <input id="email" name="email" type="email" required autocomplete="email" placeholder="vous@exemple.fr" data-i18n-ph="ph.email">
+            </div>
+            <div class="field">
+              <label for="ville" data-i18n="f.ville">Ville / adresse du massage</label>
+              <input id="ville" name="ville" type="text" required placeholder="Ex. Menton, bord de mer" data-i18n-ph="ph.ville">
+            </div>
+            <div class="field">
+              <label for="massage" data-i18n="f.massage">Massage souhaité</label>
+              <select id="massage" name="massage" required>
+                <option value="Californien">Californien</option>
+                <option value="Balinais">Balinais</option>
+                <option value="Suédois">Suédois</option>
+                <option value="Deep tissue">Deep tissue</option>
+                <option value="Shirotchampi (crânien indien)">Shirotchampi (crânien indien)</option>
+                <option value="Pierres chaudes">Pierres chaudes</option>
+                <option value="Réflexologie plantaire">Réflexologie plantaire</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="duree" data-i18n="f.duree">Durée</label>
+              <select id="duree" name="duree">
+                <option value="60" selected>1 h — 100 €</option>
+                <option value="90">1 h 30 — 150 €</option>
+                <option value="120">2 h — 200 €</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="date" data-i18n="f.date">Date souhaitée</label>
+              <input id="date" name="date" type="date" required>
+            </div>
+            <div class="field">
+              <label for="heure" data-i18n="f.heure">Heure souhaitée</label>
+              <input id="heure" name="heure" type="time" required>
+            </div>
+            <div class="field full">
+              <label for="message" data-i18n="f.msg">Message (facultatif)</label>
+              <textarea id="message" name="message" placeholder="Précisions : étage, digicode, zone à travailler, première séance…" data-i18n-ph="ph.msg"></textarea>
+            </div>
+          </div>
+
+          <div class="form-foot">
+            <button class="btn" type="submit" id="btnEnvoyer" data-i18n="f.btn">Envoyer la demande</button>
+            <span class="recap-prix"><span data-i18n="f.total">Total estimé :</span> <b id="prixAffiche">100 €</b></span>
+            <a class="mailto-alt" id="mailtoLink" href="#" data-i18n="f.mailto">ou ouvrir dans ma messagerie</a>
+          </div>
+          <div class="status" id="formStatus" role="status"></div>
+        </form>
+      </div>
+
+      <p class="lead" data-reveal style="margin-top:26px">
+        <span data-i18n="res.direct">Ou directement :</span>
+        <a data-config="tel-link" href="#">téléphone</a> ·
+        <a data-config="mail-link" href="#">e-mail</a>
+      </p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <span>Jordan Moreau — <span data-i18n="foot.role">Masseur à domicile · Côte d'Azur</span></span>
+  <span><a data-config="tel-link" href="#">téléphone</a> · <a data-config="mail-link" href="#">e-mail</a></span>
+  <span>© 2026 Jordan Moreau</span>
+</footer>
+
+<script>
+/* ⚠️⚠️⚠️ 1. CONFIG — À REMPLACER AVANT MISE EN LIGNE ⚠️⚠️⚠️ */
+const CONFIG = {
+  email: "jordan.moreau.06@gmail.com",   /* adresse qui reçoit les réservations */
+  tel:   "+33 7 77 60 78 25"             /* téléphone affiché sur le site */
+};
+/* ⚠️⚠️⚠️ FIN CONFIG ⚠️⚠️⚠️ */
+
+/* 🌲 RÉGLAGES DÉCOR & PERFORMANCE (divisés par 2 sur mobile)
+   Si ça rame : baissez SAPINS puis PINS en premier. */
+const isMobile = Math.min(innerWidth, innerHeight) < 780;
+const KDIV = isMobile ? 0.5 : 1;
+const DECOR = {
+  SAPINS:    Math.round(4200 * KDIV),
+  PINS:      Math.round(1900 * KDIV),
+  CHENES:    Math.round(1900 * KDIV),
+  PEUPLIERS: Math.round(800  * KDIV),
+  OLIVIERS:  Math.round(800  * KDIV),
+  BUISSONS:  Math.round(110  * KDIV),
+  SEGMENTS_TERRAIN: isMobile ? 104 : 150
+};
+
+const DEMO = /exemple\./.test(CONFIG.email);
+const motionOK = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+document.querySelectorAll('[data-config="tel-link"]').forEach(a => {
+  a.textContent = CONFIG.tel;
+  a.href = 'tel:' + CONFIG.tel.replace(/\s/g, '');
+});
+document.querySelectorAll('[data-config="mail-link"]').forEach(a => {
+  a.textContent = CONFIG.email;
+  a.href = 'mailto:' + CONFIG.email;
+});
+
+/* ══════════════════════════════════════════════════════════════
+   PROGRESSION AU SCROLL
+   ══════════════════════════════════════════════════════════════ */
+let progress = 0;
+const panels  = Array.from(document.querySelectorAll('.panel'));
+const counter = document.getElementById('sectionCounter');
+const fill    = document.getElementById('progressFill');
+const altVal  = document.getElementById('altVal');
+
+const finalVideo = document.getElementById('finalVideo');
+const altitudeBox = document.getElementById('altitude');
+let fvOk = true;
+finalVideo.addEventListener('error', () => { fvOk = false; }, true);
+
+function onScroll() {
+  const max = document.documentElement.scrollHeight - innerHeight;
+  progress = Math.min(scrollY / Math.max(max, 1), 1);
+  fill.style.width = (progress * 100) + '%';
+
+  /* La descente 3D atterrit sur la RÉALITÉ : fondu vers la vraie
+     vidéo de séance à l'arrivée, tenue jusqu'en bas de page.
+     Si le fichier manque, la scène 3D reste (repli gracieux). */
+  if (!window.galPreloaded && progress > 0.35) {
+    window.galPreloaded = true;
+    document.querySelectorAll('#galerieGrid video, #finalVideo').forEach(v => {
+      v.preload = 'auto';
+      try { v.load(); } catch (e) {}
+    });
+  }
+  if (fvOk) {
+    const o = sstep(0.62, 0.72, progress);
+    finalVideo.style.opacity = o;
+    altitudeBox.style.opacity = String(1 - o);
+    if (o > 0.05 && finalVideo.paused) finalVideo.play().catch(() => { fvOk = false; });
+    if (o <= 0.05 && !finalVideo.paused) finalVideo.pause();
+  }
+
+  const pivot = innerHeight * 0.55;
+  for (let i = 0; i < panels.length; i++) {
+    const r = panels[i].getBoundingClientRect();
+    if (r.top <= pivot && r.bottom > pivot) {
+      document.body.dataset.scene = panels[i].dataset.scene;
+      counter.textContent =
+        String(i + 1).padStart(2, '0') + ' / ' + String(panels.length).padStart(2, '0');
+      break;
+    }
+  }
+}
+addEventListener('scroll', onScroll, { passive: true });
+onScroll();
+
+/* ══════════════════════════════════════════════════════════════
+   MODE A — SCÈNE 3D : mer → forêt → villa → plein cadre du soin
+   ══════════════════════════════════════════════════════════════ */
+const canvas3d = document.getElementById('bg3d');
+const R = { clouds: [], shoulders: [], elbows: [], sways: [], uniforms: [] };
+let mode3D = false;
+
+/* 5 écrans : la caméra atteint son plan final à 84 % du scroll
+   puis TIENT le plan (avec une lente orbite) jusqu'en bas. */
+const CAM_KEYS = [
+  { t: 0.00, p: [0, 520, 420],   l: [0, -133, -980],  f: 58 },  /* mer = quart haut, forêt, villa en bas */
+  { t: 0.18, p: [0, 360, 400],   l: [0, 20, -500],    f: 60 },  /* traversée des nuages                  */
+  { t: 0.38, p: [10, 170, 380],  l: [-10, 30, -20],   f: 58 },  /* la clairière et la villa              */
+  { t: 0.55, p: [86, 60, 220],   l: [42, 16, 48],     f: 50 },  /* approche du bord de l'eau             */
+  { t: 0.70, p: [74, 17.5, 84],  l: [54, 15.5, 56],   f: 42 },  /* ARRIVÉE : posé face à la table        */
+  { t: 0.85, p: [88, 30, 126],   l: [46, 13, 44],     f: 46 },  /* GALERIE : 15 m, piscine + pergola     */
+  { t: 1.00, p: [74, 17.5, 84],  l: [54, 15.5, 56],   f: 42 }   /* RÉSERVER : retour au plan serré       */
+];
+
+/* camAt écrit dans des tampons réutilisés : zéro allocation/frame */
+const TP = [0, 0, 0], TL = [0, 0, 0];
+let TF = 58;
+function sstep(a, b, x) {
+  x = Math.min(Math.max((x - a) / (b - a), 0), 1);
+  return x * x * (3 - 2 * x);
+}
+function camAt(prog) {
+  let a = CAM_KEYS[0], b = CAM_KEYS[CAM_KEYS.length - 1];
+  for (let i = 0; i < CAM_KEYS.length - 1; i++) {
+    if (prog >= CAM_KEYS[i].t && prog <= CAM_KEYS[i + 1].t) { a = CAM_KEYS[i]; b = CAM_KEYS[i + 1]; break; }
+  }
+  let u = (prog - a.t) / Math.max(b.t - a.t, 1e-4);
+  u = u * u * (3 - 2 * u);
+  for (let i = 0; i < 3; i++) {
+    TP[i] = a.p[i] + (b.p[i] - a.p[i]) * u;
+    TL[i] = a.l[i] + (b.l[i] - a.l[i]) * u;
+  }
+  TF = a.f + (b.f - a.f) * u;
+}
+
+/* ── RELIEF : montagnes côté terre, pente boisée qui plonge vers
+   la mer côté couchant (z négatif) ── */
+function hauteurTerrain(x, z) {
+  const cx = x, cz = z + 10;
+  const d = Math.sqrt(cx * cx + cz * cz);
+  const th = Math.atan2(cz, cx);
+  const rim = 265 + 55 * Math.sin(th * 3 + 1.3) + 38 * Math.sin(th * 7 + 0.6) + 22 * Math.sin(th * 13);
+  const m = sstep(rim, rim + 230, d);
+  let h = 55 * Math.sin(x * 0.004 + 1.7) * Math.cos(z * 0.0035)
+        + 38 * Math.sin(x * 0.009 + 0.5) * Math.sin(z * 0.008)
+        + 16 * Math.sin(x * 0.021 + z * 0.017);
+  h = Math.max(h, -6);
+  const tSea = sstep(1750, 2450, -z);        /* 0 côté terre → 1 côté mer (côte lointaine) */
+  const farMer = sstep(600, 1500, -z);       /* les montagnes s'effacent en allant vers la mer */
+  h *= (1 - farMer * 0.55);
+  const far = sstep(620, 1300, d) * (1 - farMer);
+  let peaks = far * (150 + 120 * Math.sin(x * 0.0016 + 2.0) * Math.cos(z * 0.0013)
+            + 80 * Math.abs(Math.sin(x * 0.006) * Math.sin(z * 0.005)));
+  peaks = Math.max(peaks, 0);
+  const y = 7.8 + m * (h + 14) + peaks;
+  return y * (1 - tSea) + (-8) * tSea;       /* la côte plonge sous la mer */
+}
+function masqueForet(x, z) {
+  const cx = x, cz = z + 10;
+  const d = Math.sqrt(cx * cx + cz * cz);
+  const th = Math.atan2(cz, cx);
+  const rim = 265 + 55 * Math.sin(th * 3 + 1.3) + 38 * Math.sin(th * 7 + 0.6) + 22 * Math.sin(th * 13);
+  return sstep(rim - 30, rim + 160, d);
+}
+
+function radialTexture(inner, outer) {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const x = c.getContext('2d');
+  const g = x.createRadialGradient(128, 128, 10, 128, 128, 128);
+  g.addColorStop(0, inner); g.addColorStop(1, outer);
+  x.fillStyle = g; x.fillRect(0, 0, 256, 256);
+  return new THREE.CanvasTexture(c);
+}
+/* enduit granuleux + bois strié : tue l'effet plastique des façades */
+function grainTexture(base, amp) {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d');
+  x.fillStyle = base; x.fillRect(0, 0, 128, 128);
+  const img = x.getImageData(0, 0, 128, 128);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const n = (Math.random() - 0.5) * amp;
+    img.data[i] += n; img.data[i + 1] += n; img.data[i + 2] += n;
+  }
+  x.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(0.08, 0.08);
+  return t;
+}
+function boisTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d');
+  x.fillStyle = '#93704e'; x.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 128; i += 4) {
+    x.fillStyle = 'rgba(58,38,24,' + (0.06 + Math.random() * 0.13) + ')';
+    x.fillRect(i, 0, 2, 128);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(0.1, 0.1);
+  return t;
+}
+function box(w, h, d, x, y, z, mat, parent) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  if (R.castSh) { m.castShadow = true; m.receiveShadow = true; }
+  m.position.set(x, y, z); (parent || R.scene).add(m); return m;
+}
+/* Boîte aux angles arrondis (formes douces, fini le tout-carré) */
+function roundedRectShape(w, h, r) {
+  r = Math.min(r, w / 2 - 0.01, h / 2 - 0.01);
+  const sh = new THREE.Shape();
+  const x = -w / 2, y = -h / 2;
+  sh.moveTo(x + r, y);
+  sh.lineTo(x + w - r, y); sh.quadraticCurveTo(x + w, y, x + w, y + r);
+  sh.lineTo(x + w, y + h - r); sh.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  sh.lineTo(x + r, y + h); sh.quadraticCurveTo(x, y + h, x, y + h - r);
+  sh.lineTo(x, y + r); sh.quadraticCurveTo(x, y, x + r, y);
+  return sh;
+}
+function rbox(w, h, d, r, x, y, z, mat, parent) {
+  const bev = Math.min(r * 0.5, 1.2, d * 0.35);
+  const g = new THREE.ExtrudeGeometry(roundedRectShape(w, h, r), {
+    depth: d, bevelEnabled: true, bevelThickness: bev, bevelSize: bev,
+    bevelSegments: 2, curveSegments: 4
+  });
+  g.translate(0, 0, -d / 2);
+  const m = new THREE.Mesh(g, mat);
+  if (R.castSh) { m.castShadow = true; m.receiveShadow = true; }
+  m.position.set(x, y, z); (parent || R.scene).add(m); return m;
+}
+function cyl(rt, rb, h, x, y, z, mat, parent) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, R.hiQ ? 22 : 12), mat);
+  if (R.castSh) { m.castShadow = true; m.receiveShadow = true; }
+  m.position.set(x, y, z); (parent || R.scene).add(m); return m;
+}
+function sph(r, x, y, z, mat, parent) {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(r, R.hiQ ? 26 : 14, R.hiQ ? 20 : 10), mat);
+  if (R.castSh) { m.castShadow = true; m.receiveShadow = true; }
+  m.position.set(x, y, z); (parent || R.scene).add(m); return m;
+}
+function cone(r, h, x, y, z, mat, parent) {
+  const m = new THREE.Mesh(new THREE.ConeGeometry(r, h, 9), mat);
+  if (R.castSh) { m.castShadow = true; m.receiveShadow = true; }
+  m.position.set(x, y, z); (parent || R.scene).add(m); return m;
+}
+function blobShadow(r, x, z, y) {
+  const m = new THREE.Mesh(new THREE.CircleGeometry(r, 20),
+    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: R.shadowsReal ? 0.1 : 0.22, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2; m.position.set(x, y === undefined ? 8.06 : y, z);
+  R.scene.add(m); return m;
+}
+function solY(x, z) {
+  return (Math.abs(x) <= 180 && z >= -125 && z <= 105) ? 8.0 : 7.8;
+}
+
+/* Fusionne des géométries pré-transformées en une seule,
+   avec une couleur baked par morceau (tronc brun, feuillage vert…). */
+function fusionner(parts) {
+  const geos = parts.map(p => {
+    const g = p.g.toNonIndexed();
+    const n = g.attributes.position.count;
+    const cols = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      cols[i * 3] = p.c.r; cols[i * 3 + 1] = p.c.g; cols[i * 3 + 2] = p.c.b;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    return g;
+  });
+  let total = 0; geos.forEach(g => total += g.attributes.position.count);
+  const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3), col = new Float32Array(total * 3);
+  let off = 0;
+  geos.forEach(g => {
+    pos.set(g.attributes.position.array, off * 3);
+    nor.set(g.attributes.normal.array, off * 3);
+    col.set(g.attributes.color.array, off * 3);
+    off += g.attributes.position.count;
+  });
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return out;
+}
+const C = h => new THREE.Color(h);
+
+/* ── LES 5 ESSENCES D'ARBRES ── */
+function geoSapin() {
+  const tr = new THREE.CylinderGeometry(0.5, 0.75, 3.2, 6); tr.translate(0, 1.6, 0);
+  const c1 = new THREE.ConeGeometry(4.4, 7.2, 8);  c1.translate(0, 6.2, 0);
+  const c2 = new THREE.ConeGeometry(3.4, 6.2, 8);  c2.translate(0, 10.2, 0);
+  const c3 = new THREE.ConeGeometry(2.2, 5.2, 8);  c3.translate(0, 14.2, 0);
+  return fusionner([
+    { g: tr, c: C(0x4a3524) },
+    { g: c1, c: C(0x274f2c) },
+    { g: c2, c: C(0x2e5c33) },
+    { g: c3, c: C(0x376b3c) }
+  ]);
+}
+function geoPin() {
+  const tr = new THREE.CylinderGeometry(0.45, 0.7, 9, 6); tr.translate(0, 4.5, 0);
+  const tr2 = new THREE.CylinderGeometry(0.32, 0.45, 4.5, 6);
+  tr2.rotateZ(0.28); tr2.translate(0.9, 10.6, 0);
+  const ca = new THREE.SphereGeometry(4.8, 7, 5); ca.scale(1, 0.52, 1); ca.translate(1.7, 13.6, 0);
+  const cb = new THREE.SphereGeometry(3.0, 7, 5); cb.scale(1, 0.5, 1);  cb.translate(-1.6, 12.4, 0.9);
+  return fusionner([
+    { g: tr,  c: C(0x6b4a2e) },
+    { g: tr2, c: C(0x6b4a2e) },
+    { g: ca,  c: C(0x3d6b35) },
+    { g: cb,  c: C(0x477a3e) }
+  ]);
+}
+function geoChene() {
+  const tr = new THREE.CylinderGeometry(0.8, 1.15, 5, 6); tr.translate(0, 2.5, 0);
+  const b1 = new THREE.SphereGeometry(4.6, 7, 5); b1.scale(1, 0.85, 1); b1.translate(0, 7.6, 0);
+  const b2 = new THREE.SphereGeometry(3.2, 7, 5); b2.translate(2.3, 9.1, 0.6);
+  const b3 = new THREE.SphereGeometry(2.8, 7, 5); b3.translate(-2.4, 8.7, -0.5);
+  return fusionner([
+    { g: tr, c: C(0x54402c) },
+    { g: b1, c: C(0x33682f) },
+    { g: b2, c: C(0x3d7a37) },
+    { g: b3, c: C(0x2c5c2a) }
+  ]);
+}
+function geoPeuplier() {
+  const tr = new THREE.CylinderGeometry(0.32, 0.5, 4, 6); tr.translate(0, 2, 0);
+  const fo = new THREE.SphereGeometry(2.2, 7, 5); fo.scale(1, 3.1, 1); fo.translate(0, 9.4, 0);
+  return fusionner([
+    { g: tr, c: C(0x5c4632) },
+    { g: fo, c: C(0x3f7a3a) }
+  ]);
+}
+function geoOlivier() {
+  const tr = new THREE.CylinderGeometry(0.55, 0.85, 3, 6); tr.rotateZ(0.14); tr.translate(0, 1.5, 0);
+  const b1 = new THREE.SphereGeometry(2.7, 7, 5); b1.scale(1.15, 0.72, 1.15); b1.translate(0.2, 4.7, 0);
+  const b2 = new THREE.SphereGeometry(1.9, 6, 5); b2.translate(1.5, 5.3, 0.6);
+  return fusionner([
+    { g: tr, c: C(0x5e4b36) },
+    { g: b1, c: C(0x7f9a6a) },
+    { g: b2, c: C(0x8ba578) }
+  ]);
+}
+
+function init3D() {
+  if (!window.THREE) return;
+  try {
+    R.scene = new THREE.Scene();
+    R.scene.fog = new THREE.FogExp2(0x35505a, 0.00038);
+    /* near 2 / far 7000 : précision du z-buffer ×20 → plus aucun
+       scintillement (z-fighting) sur la villa au repos */
+    R.camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 2, 12000);
+    R.renderer = new THREE.WebGLRenderer({
+      canvas: canvas3d,
+      antialias: devicePixelRatio <= 1,
+      powerPreference: 'high-performance'
+    });
+    R.prSteps = [1.5, 1.25, 1, 0.85];
+    R.prIndex = 0;
+    R.renderer.setPixelRatio(Math.min(devicePixelRatio, R.prSteps[R.prIndex]));
+    R.renderer.setSize(innerWidth, innerHeight);
+    R.renderer.outputEncoding = THREE.sRGBEncoding;
+    R.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    R.renderer.toneMappingExposure = 0.95;
+    R.shadowsReal = !isMobile;                       /* vraies ombres portées */
+    R.renderer.shadowMap.enabled = R.shadowsReal;
+    R.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const k0 = CAM_KEYS[0];
+    R.cp = k0.p.slice(); R.cl = k0.l.slice(); R.cf = k0.f;
+
+    buildSky(); buildSun(); buildSea(); buildClouds();
+    buildTerrain(); buildForest();
+    R.castSh = R.shadowsReal;                        /* la clairière projette/reçoit */
+    buildGardens();
+    buildTerrace(); buildVilla(); buildPool();
+    R.hiQ = true;                                    /* personnages lissés */
+    buildMassage();
+    R.hiQ = false;
+    buildPalms();
+    buildLights();
+
+    /* fige les matrices de tout ce qui ne bouge jamais :
+       gros gain CPU par frame, zéro impact visuel */
+    const dyn = new Set([R.buste, R.clientTorse]
+      .concat(R.shoulders, R.elbows, R.sways, R.clouds).filter(Boolean));
+    R.scene.traverse(o => {
+      if (!dyn.has(o)) { o.updateMatrix(); o.matrixAutoUpdate = false; }
+    });
+
+    mode3D = true;
+    canvas3d.classList.add('on');
+    document.getElementById('altitude').style.visibility = 'visible';
+    R.lastT = performance.now(); R.acc = 0; R.frames = 0; R.lastAlt = -1;
+    animate3D();
+  } catch (e) { /* WebGL indisponible : le dégradé CSS reste en fond */ }
+}
+
+function buildSky() {
+  const mat = new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false,
+    vertexShader: 'varying vec3 vP; void main(){ vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+    fragmentShader: [
+      'varying vec3 vP;',
+      'void main(){',
+      '  float h = normalize(vP).y;',
+      '  vec3 zen = vec3(0.03,0.09,0.24);',
+      '  vec3 mid = vec3(0.16,0.28,0.50);',
+      '  vec3 hor = vec3(1.00,0.55,0.32);',
+      '  vec3 c = mix(hor, mid, smoothstep(0.03,0.24,h));',
+      '  c = mix(c, zen, smoothstep(0.24,0.70,h));',
+      '  c = mix(vec3(0.05,0.10,0.10), c, smoothstep(-0.10,0.03,h));',
+      '  gl_FragColor = vec4(c,1.0);',
+      '}'
+    ].join('\n')
+  });
+  R.scene.add(new THREE.Mesh(new THREE.SphereGeometry(3400, 24, 16), mat));
+}
+
+function buildSun() {
+  const core = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: radialTexture('rgba(255,236,200,1)', 'rgba(255,140,70,0)'),
+    blending: THREE.AdditiveBlending, depthWrite: false
+  }));
+  core.position.set(-480, 470, -2600); core.scale.set(620, 620, 1);
+  R.scene.add(core);
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: radialTexture('rgba(255,150,80,0.5)', 'rgba(255,120,60,0)'),
+    blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.32
+  }));
+  halo.position.copy(core.position); halo.scale.set(1400, 1400, 1);
+  R.scene.add(halo);
+}
+
+/* — LA MER : à perte de vue, fondu d'horizon par distance monde
+   (aucun bord de plan visible), traînée alignée sur le soleil — */
+function buildSea() {
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { t: { value: 0 } },
+    vertexShader: [
+      'varying vec3 vW;',
+      'void main(){',
+      '  vec4 w = modelMatrix * vec4(position, 1.0);',
+      '  vW = w.xyz;',
+      '  gl_Position = projectionMatrix * viewMatrix * w;',
+      '}'
+    ].join('\n'),
+    fragmentShader: [
+      'uniform float t; varying vec3 vW;',
+      'void main(){',
+      '  vec3 deep = vec3(0.03,0.14,0.25);',
+      '  vec3 shal = vec3(0.07,0.34,0.46);',
+      '  float w = sin(vW.x*0.08 + t*1.2) * sin(vW.z*0.07 - t*0.9);',
+      '  vec3 col = mix(deep, shal, clamp(0.35 + w*0.09, 0.0, 1.0));',
+      '  float streak = exp(-pow((vW.x + 480.0)*0.0035, 2.0));',
+      '  col += vec3(1.0,0.55,0.30) * streak * (0.28 + 0.18*sin(t*3.0 + vW.z*0.25));',
+      '  float dh = smoothstep(3200.0, 7500.0, length(vW.xz));',
+      '  col = mix(col, vec3(0.80,0.46,0.30), dh);',
+      '  gl_FragColor = vec4(col, 1.0);',
+      '}'
+    ].join('\n')
+  });
+  R.uniforms.push(mat.uniforms.t);
+  const sea = new THREE.Mesh(new THREE.PlaneGeometry(18000, 14000), mat);
+  sea.rotation.x = -Math.PI / 2;
+  sea.position.set(0, 0.35, -3500);
+  R.scene.add(sea);
+}
+
+function buildClouds() {
+  const tex = radialTexture('rgba(255,245,235,0.9)', 'rgba(255,245,235,0)');
+  const n = isMobile ? 8 : 12;
+  for (let i = 0; i < n; i++) {
+    const m = new THREE.SpriteMaterial({
+      map: tex, transparent: true, depthWrite: false,
+      opacity: 0.4 + Math.random() * 0.3
+    });
+    const s = new THREE.Sprite(m);
+    const sc = 130 + Math.random() * 150;
+    s.scale.set(sc, sc * 0.5, 1);
+    s.position.set((Math.random() - 0.5) * 1600, 240 + Math.random() * 180, (Math.random() - 0.5) * 1100);
+    s.userData = { base: m.opacity, speed: 2 + Math.random() * 5 };
+    R.scene.add(s); R.clouds.push(s);
+  }
+}
+
+/* — TERRAIN : altitude + pente + littoral — */
+function buildTerrain() {
+  const size = 5200, seg = DECOR.SEGMENTS_TERRAIN;
+  const g = new THREE.PlaneGeometry(size, size, seg, seg);
+  g.rotateX(-Math.PI / 2);
+  const pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    pos.setY(i, hauteurTerrain(pos.getX(i), pos.getZ(i)));
+  }
+  g.computeVertexNormals();
+  const nor = g.attributes.normal;
+  const colors = new Float32Array(pos.count * 3);
+  const c = new THREE.Color();
+  const rock = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i), y = pos.getY(i);
+    const t = Math.max(y - 7.8, 0);
+    const ny = nor.getY(i);
+    const r = (Math.random() - 0.5) * 0.05;
+    if (y < 0.6)                                  c.setHSL(0.52, 0.35, 0.10);          /* fond marin  */
+    else if (y < 3.2)                             c.setHSL(0.10, 0.30, 0.42 + r);      /* littoral    */
+    else if (masqueForet(x, z) < 0.3 && t < 1.5)  c.setHSL(0.29, 0.42, 0.32 + r);      /* pelouse     */
+    else if (t < 70)  c.setHSL(0.31, 0.42, 0.15 + t / 70 * 0.07 + r);
+    else if (t < 190) c.setHSL(0.30, 0.34, 0.20 + (t - 70) / 120 * 0.06 + r);
+    else              c.setHSL(0.22, 0.10, 0.36 + r);
+    if (ny < 0.62 && t > 8) {
+      rock.setHSL(0.08, 0.12, 0.30 + r);
+      c.lerp(rock, sstep(0.62, 0.42, ny) * 0.8);
+    }
+    colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const terr = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true }));
+  terr.receiveShadow = !!R.shadowsReal;
+  R.scene.add(terr);
+}
+
+/* — LA FORÊT : 5 essences, jusqu'à la côte — */
+function buildForest() {
+  const seeds = [];
+  for (let i = 0; i < 70; i++) {
+    const a = Math.random() * Math.PI * 2, r = 150 + Math.random() * 2100;
+    seeds.push([Math.cos(a) * r, -10 + Math.sin(a) * r, 60 + Math.random() * 90]);
+  }
+  const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5);
+  function samplePos() {
+    if (Math.random() < 0.55) {
+      const s = seeds[(Math.random() * seeds.length) | 0];
+      return [s[0] + gauss() * s[2], s[1] + gauss() * s[2]];
+    }
+    return [(Math.random() - 0.5) * 4800, -10 + (Math.random() - 0.5) * 4800];
+  }
+
+  const dummy = new THREE.Object3D();
+  const tint = new THREE.Color();
+
+  function planter(geo, count, poids, sMin, sMax) {
+    if (count <= 0) return;
+    const mesh = new THREE.InstancedMesh(geo,
+      new THREE.MeshLambertMaterial({ vertexColors: true }), count);
+    let placed = 0, guard = 0;
+    while (placed < count && guard < count * 22) {
+      guard++;
+      const p = samplePos();
+      const x = p[0], z = p[1];
+      if (Math.abs(x) > 2450 || Math.abs(z + 10) > 2450) continue;
+      if (Math.random() > masqueForet(x, z)) continue;
+      const y = hauteurTerrain(x, z);
+      const t = y - 7.8;
+      if (y < 3.5) continue;                 /* la plage reste dégagée */
+      if (t > 235) continue;                 /* sommets nus            */
+      if (Math.random() > poids(Math.max(t, 0))) continue;
+      let s = sMin + Math.random() * (sMax - sMin);
+      if (Math.random() < 0.05) s *= 2.1;            /* grands sujets isolés */
+      dummy.scale.set(s, s, s);
+      dummy.position.set(x, y - 0.7, z);
+      dummy.rotation.set((Math.random() - 0.5) * 0.09, Math.random() * Math.PI * 2, (Math.random() - 0.5) * 0.09);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(placed, dummy.matrix);
+      const alt = Math.min(Math.max(t, 0), 200) * 0.0009;
+      if (Math.random() < 0.05) tint.setRGB(1.25, 0.95, 0.45);   /* touches dorées */
+      else tint.setHSL(0.31 + (Math.random() - 0.5) * 0.07, 0.25,
+                       0.62 + Math.random() * 0.32 - alt);
+      mesh.setColorAt(placed, tint);
+      placed++;
+    }
+    mesh.count = placed;
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    R.scene.add(mesh);
+  }
+
+  planter(geoSapin(),    DECOR.SAPINS,    t => t > 110 ? 0.95 : t > 40 ? 0.55 : 0.15, 0.8, 1.7);
+  planter(geoPin(),      DECOR.PINS,      t => t > 110 ? 0.25 : 0.75,                 0.8, 1.5);
+  planter(geoChene(),    DECOR.CHENES,    t => t > 110 ? 0.15 : t > 40 ? 0.6 : 0.85,  0.8, 1.5);
+  planter(geoPeuplier(), DECOR.PEUPLIERS, t => t > 130 ? 0.1 : 0.5,                   0.9, 1.6);
+  planter(geoOlivier(),  DECOR.OLIVIERS,  t => t > 70 ? 0.08 : 0.8,                   0.9, 1.6);
+
+  /* sous-bois : tapis de petits buissons qui densifie la forêt */
+  const NB_SB = Math.round(2400 * KDIV);
+  const sb = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 6, 5),
+    new THREE.MeshLambertMaterial({ color: 0xffffff }), NB_SB);
+  let sp = 0, sg = 0;
+  while (sp < NB_SB && sg < NB_SB * 20) {
+    sg++;
+    const pp = samplePos();
+    const x = pp[0], z = pp[1];
+    if (Math.abs(x) > 2450 || Math.abs(z + 10) > 2450) continue;
+    if (Math.random() > masqueForet(x, z)) continue;
+    const y = hauteurTerrain(x, z);
+    if (y < 3.5 || y - 7.8 > 235) continue;
+    const ss = 2.2 + Math.random() * 4.5;
+    dummy.scale.set(ss, ss * 0.55, ss);
+    dummy.position.set(x, y + ss * 0.18, z);
+    dummy.rotation.set(0, Math.random() * Math.PI, 0);
+    dummy.updateMatrix();
+    sb.setMatrixAt(sp, dummy.matrix);
+    tint.setHSL(0.30 + Math.random() * 0.06, 0.4, 0.10 + Math.random() * 0.08);
+    sb.setColorAt(sp, tint);
+    sp++;
+  }
+  sb.count = sp;
+  sb.instanceMatrix.needsUpdate = true;
+  if (sb.instanceColor) sb.instanceColor.needsUpdate = true;
+  R.scene.add(sb);
+
+  /* buissons du jardin : dispersés, jamais en cercle */
+  const bushes = new THREE.InstancedMesh(
+    new THREE.SphereGeometry(1, 6, 5),
+    new THREE.MeshLambertMaterial({ color: 0xffffff }),
+    DECOR.BUISSONS);
+  let placed = 0, guard = 0;
+  while (placed < DECOR.BUISSONS && guard < 4000) {
+    guard++;
+    const x = (Math.random() - 0.5) * 470;
+    const z = -10 + (Math.random() - 0.5) * 420;
+    if (masqueForet(x, z) > 0.35) continue;
+    if (Math.abs(x) <= 192 && z >= -137 && z <= 117) continue;
+    const s = 3.5 + Math.random() * 6;
+    dummy.scale.set(s, s * 0.7, s);
+    dummy.position.set(x, 7.8 + s * 0.32, z);
+    dummy.rotation.set(0, Math.random() * Math.PI, 0);
+    dummy.updateMatrix();
+    bushes.setMatrixAt(placed, dummy.matrix);
+    const roll = placed % 8;
+    if (roll === 0)      tint.setHSL(0.93, 0.55, 0.38);
+    else if (roll === 4) tint.setHSL(0.75, 0.30, 0.45);
+    else tint.setHSL(0.31 + Math.random() * 0.05, 0.5, 0.2 + Math.random() * 0.1);
+    bushes.setColorAt(placed, tint);
+    placed++;
+  }
+  bushes.count = placed;
+  bushes.instanceMatrix.needsUpdate = true;
+  if (bushes.instanceColor) bushes.instanceColor.needsUpdate = true;
+  R.scene.add(bushes);
+}
+
+/* — Jardins : allée de cyprès, haies droites, topiaires, lanternes — */
+function buildGardens() {
+  const cypres = new THREE.MeshLambertMaterial({ color: 0x1e4d28 });
+  const tronc  = new THREE.MeshLambertMaterial({ color: 0x5a4630 });
+  const hedge  = new THREE.MeshLambertMaterial({ color: 0x2f6b35 });
+
+  for (let i = 0; i < 7; i++) {
+    const x = -105 + i * 30, z = -138;
+    const h = 16 + (i % 3) * 3;
+    cyl(0.5, 0.6, 3, x, 7.8 + 1.5, z, tronc);
+    cone(2.3, h, x, 7.8 + 3 + h / 2, z, cypres);
+  }
+  [[-190, 96], [190, 96]].forEach(p => {
+    cyl(0.5, 0.6, 3, p[0], 7.8 + 1.5, p[1], tronc);
+    cone(2.4, 20, p[0], 7.8 + 13, p[1], cypres);
+  });
+
+  box(240, 5, 5, 0, 10.3, 112, hedge);
+  box(5, 5, 200, -186, 10.3, 0, hedge);
+  box(5, 5, 200, 186, 10.3, 0, hedge);
+
+  [[-170, 96], [170, 96], [-170, -110], [170, -110]].forEach(p => {
+    const y0 = solY(p[0], p[1]);
+    cyl(0.45, 0.5, 2.2, p[0], y0 + 1.1, p[1], tronc);
+    sph(3, p[0], y0 + 4.6, p[1], hedge);
+    blobShadow(3.4, p[0], p[1], y0 + 0.05);
+  });
+
+  const metal = new THREE.MeshLambertMaterial({ color: 0x23262c });
+  const lampe = new THREE.MeshLambertMaterial({ color: 0xffd9a8, emissive: 0xffc27a, emissiveIntensity: 1.2 });
+  const glowTex = radialTexture('rgba(255,190,110,0.85)', 'rgba(255,190,110,0)');
+  [[-108, -8], [-12, -8], [-108, 48], [-12, 48], [40, 68], [72, 42], [14, 100]].forEach(p => {
+    const y0 = solY(p[0], p[1]);
+    cyl(0.25, 0.3, 4.5, p[0], y0 + 2.2, p[1], metal);
+    sph(0.9, p[0], y0 + 4.9, p[1], lampe);
+    const g = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.55
+    }));
+    g.position.set(p[0], y0 + 4.9, p[1]); g.scale.set(13, 13, 1);
+    R.scene.add(g);
+  });
+}
+
+function buildTerrace() {
+  const stone = new THREE.MeshLambertMaterial({ color: 0xded2bf });
+  rbox(357, 227, 7.6, 30, 0, 3, -10, stone).rotation.x = -Math.PI / 2;
+  /* chemin de dalles terrasse → piscine */
+  const dalle = new THREE.MeshLambertMaterial({ color: 0xe6ddc9 });
+  [[38, 50], [28, 46], [18, 42], [8, 38], [-2, 34], [-10, 30]].forEach(p => {
+    const d = rbox(6, 4.2, 0.24, 1.6, p[0], 8.14, p[1], dalle);
+    d.rotation.x = -Math.PI / 2;
+  });
+}
+
+/* — VILLA v7 : volumes aux angles arrondis, architecture douce — */
+function buildVilla() {
+  const blanc  = new THREE.MeshLambertMaterial({ color: 0xf0eadf, map: grainTexture('#efe9dd', 24) });
+  const pierre = new THREE.MeshLambertMaterial({ color: 0xcabfa9, map: grainTexture('#c9bda8', 30) });
+  const latte  = new THREE.MeshLambertMaterial({ map: boisTexture() });
+  const boisF  = new THREE.MeshLambertMaterial({ color: 0x6e4f36 });
+  const metal  = new THREE.MeshLambertMaterial({ color: 0x2a2d33 });
+  const vitreN = new THREE.MeshLambertMaterial({ color: 0x1b2836, emissive: 0x0d1826, emissiveIntensity: 0.6 });
+  const vitreC = new THREE.MeshLambertMaterial({ color: 0xffb066, emissive: 0xff9a4d, emissiveIntensity: 0.95 });
+  const spotM  = new THREE.MeshLambertMaterial({ color: 0xffd9a8, emissive: 0xffc27a, emissiveIntensity: 1.1 });
+
+  /* socle en pierre + volume principal, angles adoucis */
+  rbox(126, 48, 1.8, 4, -30, 8.6, -95, pierre).rotation.x = -Math.PI / 2;
+  rbox(117, 12.6, 39.6, 5, -30, 17.9, -95, blanc);
+  rbox(134, 54, 1.6, 10, -30, 26.2, -95, blanc).rotation.x = -Math.PI / 2;  /* dalle casquette */
+  /* étage décalé + sa dalle + cheminée ronde */
+  rbox(75.6, 10.6, 35.6, 5, -10, 33.3, -100, blanc);
+  rbox(90, 50, 1.6, 10, -10, 40.6, -100, blanc).rotation.x = -Math.PI / 2;
+  cyl(1.6, 1.9, 6, 14, 43.6, -108, pierre);
+  /* aile basse habillée de bois, coins doux */
+  rbox(43.6, 10.6, 31.6, 4.5, 60, 16.9, -88, latte);
+  rbox(54, 42, 1.4, 9, 60, 24.1, -88, blanc).rotation.x = -Math.PI / 2;
+  for (let i = 0; i < 9; i++) {
+    box(0.9, 12, 0.6, 42.5 + i * 4.4, 16.9, -70.2, boisF);
+  }
+  rbox(4.6, 10.5, 0.8, 1.2, 44, 13.4, -70.0, boisF);   /* porte pivot */
+  const rb1 = rbox(7, 2.8, 0.4, 0.9, 44, 8.25, -68.5, pierre); rb1.rotation.x = -Math.PI / 2;
+  const rb2 = rbox(5.8, 2.2, 0.4, 0.9, 44, 8.62, -69.3, pierre); rb2.rotation.x = -Math.PI / 2;
+  /* végétation grimpante sur l'angle de l'aile bois */
+  const grimpe = new THREE.MeshLambertMaterial({ color: 0x27512c });
+  [[37.6, 10.5], [38.1, 13.4], [37.5, 16.2], [38.2, 19.0], [37.7, 21.4]].forEach((g2, i) => {
+    sph(1.1 + (i % 2) * 0.5, g2[0], g2[1], -70.3 - (i % 2) * 0.4, grimpe);
+  });
+
+  /* baies du séjour : panneaux + meneaux, certaines allumées */
+  const allumeRdc = [true, false, true, true, false];
+  for (let i = 0; i < 5; i++) {
+    box(18, 11.5, 0.7, -78 + i * 24, 16.6, -73.2, allumeRdc[i] ? vitreC : vitreN);
+  }
+  for (let i = 0; i < 4; i++) {
+    rbox(1.6, 12.5, 1.0, 0.5, -66 + i * 24, 16.6, -73.1, blanc);
+  }
+  for (let i = 0; i < 5; i++) {
+    box(18, 0.35, 0.5, -78 + i * 24, 18.9, -72.95, blanc);        /* traverse vitrage */
+    box(19.4, 0.55, 1.6, -78 + i * 24, 10.6, -72.7, pierre);      /* appui de fenêtre */
+  }
+  const allumeEt = [true, false, true, false];
+  for (let i = 0; i < 4; i++) {
+    box(15, 9.5, 0.7, -34 + i * 20, 33, -80.2, allumeEt[i] ? vitreC : vitreN);
+    box(15, 0.32, 0.5, -34 + i * 20, 34.7, -79.95, blanc);        /* traverse vitrage */
+  }
+  /* garde-corps de la terrasse d'étage */
+  box(70, 0.24, 0.24, -10, 29.2, -74.5, metal);
+  for (let i = 0; i < 8; i++) {
+    cyl(0.08, 0.08, 2.6, -42 + i * 9.2, 27.9, -74.5, metal);
+  }
+  /* piliers fins */
+  cyl(0.5, 0.6, 15, -88, 17.9, -70, blanc);
+  cyl(0.5, 0.6, 15, 26, 17.9, -70, blanc);
+  /* muret bas arrondi + spots au sol */
+  rbox(46, 2.2, 2.6, 1.1, -6, 9.1, -58, pierre);
+  for (let i = 0; i < 6; i++) {
+    cyl(0.28, 0.34, 0.5, -80 + i * 20, 8.35, -68, spotM);
+  }
+  /* jardinières fleuries */
+  const hedge = new THREE.MeshLambertMaterial({ color: 0x2f6b35 });
+  const fleur = new THREE.MeshLambertMaterial({ color: 0xc7386e });
+  for (let i = 0; i < 5; i++) {
+    const x = -72 + i * 26;
+    sph(3.2, x, 10.3, -64, hedge);
+    if (i % 2 === 0) sph(2.0, x + 3.6, 10.7, -62.4, fleur);
+  }
+}
+
+function buildPool() {
+  const white = new THREE.MeshLambertMaterial({ color: 0xf3ede1 });
+  rbox(96, 58, 1.2, 16, -60, 7.4, 20, white).rotation.x = -Math.PI / 2;
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { t: { value: 0 } },
+    transparent: true,
+    vertexShader: 'varying vec2 vP; void main(){ vP=position.xy; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+    fragmentShader: [
+      'uniform float t; varying vec2 vP;',
+      'void main(){',
+      '  vec3 a = vec3(0.10,0.62,0.78);',
+      '  vec3 b = vec3(0.04,0.40,0.62);',
+      '  float rip = sin(distance(vP, vec2(-18.0,6.0))*0.9 - t*2.2)*0.5',
+      '            + sin(distance(vP, vec2(22.0,-10.0))*0.75 - t*1.7)*0.5;',
+      '  vec3 col = mix(a, b, clamp(vP.y/52.0 + 0.5, 0.0, 1.0)) + rip*0.045;',
+      '  gl_FragColor = vec4(col, 0.96);',
+      '}'
+    ].join('\n')
+  });
+  R.uniforms.push(mat.uniforms.t);
+  const water = new THREE.Mesh(new THREE.ShapeGeometry(roundedRectShape(90, 52, 13), 6), mat);
+  water.rotation.x = -Math.PI / 2; water.position.set(-60, 8.85, 20);
+  R.scene.add(water);
+  const spotTex = radialTexture('rgba(190,240,255,0.9)', 'rgba(190,240,255,0)');
+  [-88, -60, -32].forEach(x => {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: spotTex, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.6
+    }));
+    sp.position.set(x, 8.95, 20); sp.scale.set(24, 11, 1);
+    R.scene.add(sp);
+  });
+}
+
+/* — LE SOIN v7 : silhouettes organiques en volumes fondus.
+   Lui : tout en noir, bandeau, cheveux bruns, pieds nus.
+   Elle : corps galbé continu, chevelure étalée.
+   Les pivots/longueurs des bras sont conservés : les mains restent
+   calibrées sur le dos (épaule 0.92 / coude 1.38). — */
+function buildMassage() {
+  const TX = 55, TZ = 55;
+  const bois    = new THREE.MeshLambertMaterial({ color: 0x8a6a4c });
+  const boisF   = new THREE.MeshLambertMaterial({ color: 0x6e4f36 });
+  const drap    = new THREE.MeshStandardMaterial({ color: 0xf7f3ea, roughness: 0.92 });
+  const peauF   = new THREE.MeshStandardMaterial({ color: 0xe8b48e, roughness: 0.55, metalness: 0, emissive: 0x1a0d06, emissiveIntensity: 0.25 });
+  const peauH   = new THREE.MeshStandardMaterial({ color: 0xb5794d, roughness: 0.5, metalness: 0, emissive: 0x160b04, emissiveIntensity: 0.25 });
+  const cheveuxF= new THREE.MeshStandardMaterial({ color: 0x3a2a20, roughness: 0.45 });
+  const brun    = new THREE.MeshStandardMaterial({ color: 0x4a3423, roughness: 0.45 });
+  const noir    = new THREE.MeshStandardMaterial({ color: 0x22242a, roughness: 0.85 });
+  const ivoire  = new THREE.MeshLambertMaterial({ color: 0xefe7d8 });
+  const ambre   = new THREE.MeshLambertMaterial({ color: 0xd98e3a, emissive: 0x5a3210, emissiveIntensity: 0.4 });
+  const lampe   = new THREE.MeshLambertMaterial({ color: 0xffd9a8, emissive: 0xffc27a, emissiveIntensity: 1.2 });
+  const glowTex = radialTexture('rgba(255,190,110,0.9)', 'rgba(255,190,110,0)');
+  function ell(r, sx, sy, sz, x, y, z, mat, parent) {
+    const m = sph(r, x, y, z, mat, parent);
+    m.scale.set(sx, sy, sz); return m;
+  }
+
+  /* tapis + table */
+  box(28, 0.2, 17, TX, 8.1, TZ, new THREE.MeshLambertMaterial({ color: 0xe7dfcf }));
+  [-6.5, 6.5].forEach(dx => [-2.6, 2.6].forEach(dz => cyl(0.6, 0.6, 6, TX + dx, 11.25, TZ + dz, bois)));
+  box(16, 1.6, 7, TX, 15.05, TZ, bois);
+  box(16.6, 0.5, 7.6, TX, 15.95, TZ, drap);
+  blobShadow(9.5, TX, TZ, 8.22);
+
+  /* ── ELLE : volumes fondus, chevelure étalée ── */
+  const cr = new THREE.Mesh(new THREE.TorusGeometry(1.35, 0.5, 8, 12, Math.PI), ivoire);
+  cr.rotation.x = -Math.PI / 2; cr.rotation.z = Math.PI / 2;
+  cr.position.set(TX + 8.6, 16.35, TZ);
+  if (R.castSh) { cr.castShadow = cr.receiveShadow = true; }
+  R.scene.add(cr);
+  const torseG = new THREE.Group();
+  torseG.position.set(TX + 4.4, 17.45, TZ);
+  R.scene.add(torseG);
+  ell(2.0, 1.5, 0.92, 1.02, 0, 0, 0, peauF, torseG);            /* épaules   */
+  R.clientTorse = torseG;
+  ell(0.8, 1.2, 0.55, 0.85, TX + 6.0, 18.0, TZ - 1.05, peauF);   /* trapèzes  */
+  ell(0.8, 1.2, 0.55, 0.85, TX + 6.0, 18.0, TZ + 1.05, peauF);
+  ell(0.7, 1.35, 0.3, 1.0, TX + 4.3, 19.12, TZ - 1.0, peauF);    /* omoplates */
+  ell(0.7, 1.35, 0.3, 1.0, TX + 4.3, 19.12, TZ + 1.0, peauF);
+  ell(1.75, 1.55, 0.88, 0.98, TX + 1.5, 17.3, TZ, peauF);        /* dos       */
+  ell(1.42, 1.5, 0.82, 0.9, TX - 1.0, 17.15, TZ, peauF);         /* taille    */
+  ell(1.9, 1.4, 0.95, 1.12, TX - 3.4, 17.4, TZ, peauF);          /* hanches   */
+  const couF = cyl(0.55, 0.62, 1.4, TX + 6.7, 17.1, TZ, peauF);
+  couF.rotation.z = Math.PI / 2;
+  ell(1.15, 1.08, 1.0, 0.95, TX + 8.3, 17.1, TZ, peauF);         /* tête      */
+  ell(1.24, 1.2, 0.7, 1.08, TX + 8.0, 17.55, TZ, cheveuxF);      /* calotte   */
+  ell(1.0, 2.1, 0.4, 1.25, TX + 9.3, 17.35, TZ, cheveuxF);       /* chevelure */
+  [-2.5, 2.5].forEach(dz => {
+    ell(0.55, 4.8, 1, 1, TX + 2.7, 16.95, TZ + dz, peauF);       /* bras      */
+    ell(0.5, 1.5, 0.5, 0.85, TX + 0.1, 16.9, TZ + dz, peauF);    /* main      */
+  });
+  box(5.4, 0.85, 7.9, TX - 3.4, 18.05, TZ, drap);                /* serviette */
+  [-4.35, 4.35].forEach(dz => {
+    const pan = box(5.4, 0.7, 2.4, TX - 3.4, 17.2, TZ + dz, drap);
+    pan.rotation.x = dz > 0 ? 0.85 : -0.85;
+  });
+  [-1.05, 1.05].forEach(dz => {
+    ell(1.0, 2.5, 0.92, 0.92, TX - 6.6, 17.3, TZ + dz, peauF);   /* cuisse    */
+    ell(0.68, 2.9, 0.9, 0.9, TX - 10.4, 17.45, TZ + dz, peauF);  /* mollet    */
+    ell(0.5, 1.7, 0.6, 0.9, TX - 13.0, 17.6, TZ + dz, peauF);    /* pied      */
+  });
+  const rouleau = cyl(0.9, 0.9, 4.8, TX - 10.2, 16.15, TZ, drap);
+  rouleau.rotation.z = Math.PI / 2;
+
+  /* ── LUI : tout en noir, bandeau, cheveux bruns, pieds nus ── */
+  const M = new THREE.Group();
+  M.position.set(TX, 8.25, TZ + 6.8);
+  R.scene.add(M);
+  ell(0.55, 1.5, 0.5, 2.1, -0.95, 0.32, 0.6, peauH, M);          /* pieds nus */
+  ell(0.55, 1.5, 0.5, 2.1, 0.95, 0.32, -1.2, peauH, M);
+  const tibG = cyl(0.62, 0.78, 3.3, -0.95, 2.15, 0.4, noir, M);
+  const tibD = cyl(0.62, 0.78, 3.3, 0.95, 2.2, -0.95, noir, M);
+  tibD.rotation.x = -0.18;
+  sph(0.66, -0.95, 3.95, 0.35, noir, M);                         /* genoux    */
+  sph(0.66, 0.95, 4.0, -0.78, noir, M);
+  const cuiG = cyl(0.85, 0.95, 3.5, -0.95, 5.5, 0.25, noir, M);
+  cuiG.rotation.x = 0.08;
+  const cuiD = cyl(0.85, 0.95, 3.5, 0.95, 5.55, -0.65, noir, M);
+  cuiD.rotation.x = -0.24;
+  ell(1.5, 1.25, 0.75, 0.9, 0, 7.6, -0.2, noir, M);              /* bassin    */
+
+  const buste = new THREE.Group();
+  buste.position.set(0, 8.3, -0.25);
+  buste.rotation.x = -0.34;
+  M.add(buste);
+  R.buste = buste;
+  ell(1.65, 1.05, 1.5, 0.82, 0, 2.3, 0, noir, buste);            /* torse     */
+  ell(1.3, 1.25, 0.8, 0.78, 0, 3.9, 0.05, noir, buste);          /* haut du dos */
+  sph(0.9, -1.8, 4.3, 0, noir, buste);                           /* épaules   */
+  sph(0.9, 1.8, 4.3, 0, noir, buste);
+  cyl(0.5, 0.58, 1.0, 0, 5.15, 0, peauH, buste);                 /* cou       */
+  ell(1.05, 1.0, 1.12, 1.0, 0, 6.2, 0.15, peauH, buste);         /* tête      */
+  const bandeau = new THREE.Mesh(new THREE.TorusGeometry(1.04, 0.2, 8, 14), noir);
+  bandeau.position.set(0, 6.55, 0.18); bandeau.rotation.x = 1.75;
+  if (R.castSh) { bandeau.castShadow = bandeau.receiveShadow = true; }
+  buste.add(bandeau);                                            /* BANDEAU   */
+  ell(1.08, 1.0, 0.55, 1.02, 0, 6.98, 0.08, brun, buste);        /* cheveux bruns */
+  ell(0.7, 1.0, 0.7, 0.8, 0, 6.5, -0.78, brun, buste);
+
+  [-1.85, 1.85].forEach((dx, i) => {
+    const shoulder = new THREE.Group();
+    shoulder.position.set(dx, 4.25, -0.15);
+    shoulder.rotation.x = 0.92;
+    shoulder.rotation.z = dx > 0 ? -0.1 : 0.1;
+    buste.add(shoulder);
+    sph(0.62, 0, -0.15, 0, noir, shoulder);                      /* deltoïde (manche) */
+    cyl(0.44, 0.5, 3.1, 0, -1.55, 0, peauH, shoulder);           /* bras      */
+    const elbow = new THREE.Group();
+    elbow.position.set(0, -3.15, 0);
+    elbow.rotation.x = 1.38;
+    shoulder.add(elbow);
+    sph(0.44, 0, 0, 0, peauH, elbow);                            /* coude     */
+    cyl(0.36, 0.44, 2.8, 0, -1.4, 0, peauH, elbow);              /* avant-bras */
+    ell(0.6, 1.15, 0.42, 1.45, 0, -2.95, 0, peauH, elbow);       /* main      */
+    shoulder.userData.phase = i * Math.PI;
+    elbow.userData.phase = i * Math.PI;
+    R.shoulders.push(shoulder);
+    R.elbows.push(elbow);
+  });
+  blobShadow(2.6, TX, TZ + 6.8, 8.22);
+
+  /* tabouret, huiles, serviettes pliées */
+  box(6, 5, 6, TX + 12, 10.75, TZ - 3, bois);
+  cyl(0.55, 0.55, 2.2, TX + 11, 14.45, TZ - 4, ambre);
+  cyl(0.45, 0.45, 1.8, TX + 12.6, 14.25, TZ - 2.4, ambre);
+  box(3.4, 0.7, 2.4, TX + 12.4, 13.75, TZ - 1, drap);
+  blobShadow(4.2, TX + 12, TZ - 3, 8.22);
+
+  /* PERGOLA en bois au-dessus du soin + lampes suspendues */
+  [[47, 48], [63, 48], [47, 62], [63, 62]].forEach(p => {
+    box(0.7, 16.3, 0.7, p[0], 16.15, p[1], boisF);
+  });
+  box(19, 0.8, 0.9, 55, 24.8, 48, boisF);
+  box(19, 0.8, 0.9, 55, 24.8, 62, boisF);
+  for (let i = 0; i < 7; i++) {
+    box(0.5, 0.45, 16.5, 47 + i * 2.66, 25.4, 55, boisF);
+  }
+  [49.5, 53.5, 57.5, 61.5].forEach(x => {
+    cyl(0.05, 0.05, 1.8, x, 24.3, 55, boisF);
+    sph(0.5, x, 23.3, 55, lampe);
+    const g = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.55
+    }));
+    g.position.set(x, 23.3, 55); g.scale.set(4.5, 4.5, 1);
+    R.scene.add(g);
+  });
+
+  /* bougies + lumière chaude dédiée */
+  const cire = new THREE.MeshLambertMaterial({ color: 0xf3e8d2 });
+  [[TX + 11.4, 13.9, TZ - 4.0], [TX - 9.8, 8.75, TZ + 7.6]].forEach(p => {
+    cyl(0.32, 0.36, 1.0, p[0], p[1], p[2], cire);
+    sph(0.2, p[0], p[1] + 0.72, p[2], lampe);
+    const gl = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.6
+    }));
+    gl.position.set(p[0], p[1] + 0.75, p[2]); gl.scale.set(5, 5, 1);
+    R.scene.add(gl);
+  });
+  const spot = new THREE.PointLight(0xffc27a, 1.1, 120, 2);
+  spot.position.set(TX + 2, 26, TZ + 5);
+  R.scene.add(spot);
+
+  /* transats + parasol près de la piscine */
+  [[2, 78], [18, 82]].forEach(p => {
+    box(12, 1.4, 4.6, p[0], 9.6, p[1], drap);
+    const dossier = box(5, 1.4, 4.6, p[0] - 7.4, 11.2, p[1], drap);
+    dossier.rotation.z = 0.6;
+    blobShadow(6.5, p[0], p[1]);
+  });
+  const cream = new THREE.MeshLambertMaterial({ color: 0xf3ede1 });
+  cyl(0.35, 0.35, 13, 10, 14.5, 84, cream);
+  const canopy = cone(9, 3.4, 10, 21.6, 84, cream);
+  canopy.rotation.x = 0.06;
+  blobShadow(7.5, 10, 84);
+}
+
+function buildPalms() {
+  const tronc = new THREE.MeshLambertMaterial({ color: 0x6e5136 });
+  const feuille = new THREE.MeshLambertMaterial({ color: 0x2e6b40 });
+  const feuille2 = new THREE.MeshLambertMaterial({ color: 0x3d8250 });
+  const spots = [
+    [128, 14], [155, 72], [-146, 66], [-8, -42],
+    [96, 96], [-70, 92], [-162, -34], [148, -64],
+    [44, -118], [-112, -120]
+  ];
+  spots.forEach((p, idx) => {
+    const x = p[0], z = p[1];
+    const y0 = solY(x, z);
+    const g = new THREE.Group();
+    g.position.set(x, y0, z);
+    const k = 0.8 + Math.random() * 0.5;
+    g.scale.set(k, k, k);
+    g.rotation.y = Math.random() * Math.PI * 2;
+    R.scene.add(g);
+    for (let i = 0; i < 3; i++) cyl(1.15 - i * 0.15, 1.25 - i * 0.15, 8, i * 0.9, 4 + i * 7.4, 0, tronc, g);
+    const top = new THREE.Group(); top.position.set(2.6, 25, 0); g.add(top);
+    for (let i = 0; i < 7; i++) {
+      const f = sph(1, 0, 0, 0, idx % 2 ? feuille : feuille2, top);
+      f.scale.set(7.5, 0.5, 1.9);
+      f.rotation.y = (i / 7) * Math.PI * 2;
+      f.rotation.z = 0.45;
+      f.translateX(4.6);
+    }
+    top.userData.phase = idx * 1.7;
+    R.sways.push(top);
+    blobShadow(4.5 * k, x + 1.5, z, y0 + 0.05);
+  });
+}
+
+function buildLights() {
+  R.scene.add(new THREE.HemisphereLight(0x9db7ff, 0x142012, 0.85));
+  const sun = new THREE.DirectionalLight(0xffb37a, 1.2);
+  sun.position.set(-380, 300, -900);
+  if (R.shadowsReal) {
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    const sc = sun.shadow.camera;
+    sc.left = -110; sc.right = 110; sc.top = 110; sc.bottom = -110;
+    sc.near = 400; sc.far = 1800;
+    sun.shadow.bias = -0.0005;
+  }
+  R.scene.add(sun); R.scene.add(sun.target);
+  R.scene.add(new THREE.AmbientLight(0x223344, 0.35));
+}
+
+/* — Boucle : caméra lissée, plan final tenu, zéro allocation — */
+function animate3D() {
+  requestAnimationFrame(animate3D);
+  const now = performance.now();
+  const dt = now - R.lastT; R.lastT = now;
+  const time = now * 0.001;
+
+  R.acc += dt; R.frames++;
+  if (R.frames >= 90) {
+    const avg = R.acc / R.frames;
+    if (avg > 24 && R.prIndex < R.prSteps.length - 1) {
+      R.prIndex++;
+      R.renderer.setPixelRatio(Math.min(devicePixelRatio, R.prSteps[R.prIndex]));
+      R.renderer.setSize(innerWidth, innerHeight);
+    }
+    R.acc = 0; R.frames = 0;
+  }
+
+  camAt(progress);
+  const s = motionOK ? 0.07 : 1;
+  for (let i = 0; i < 3; i++) {
+    R.cp[i] += (TP[i] - R.cp[i]) * s;
+    R.cl[i] += (TL[i] - R.cl[i]) * s;
+  }
+  R.cf += (TF - R.cf) * s;
+
+  const hold = sstep(0.60, 0.70, progress);
+  const damp = 1 - hold * 0.75;
+  const floatX = motionOK ? Math.sin(time * 0.32) * 1.4 * damp : 0;
+  const floatY = motionOK ? Math.cos(time * 0.41) * 0.9 * damp : 0;
+  R.camera.position.set(R.cp[0] + floatX, R.cp[1] + floatY, R.cp[2]);
+
+  if (motionOK && hold > 0.01) {
+    const lx = R.cl[0], lz = R.cl[2];
+    const dx = R.camera.position.x - lx, dz = R.camera.position.z - lz;
+    const a = Math.sin(time * 0.2) * 0.16 * hold;
+    const ca = Math.cos(a), sa = Math.sin(a);
+    R.camera.position.x = lx + dx * ca - dz * sa;
+    R.camera.position.z = lz + dx * sa + dz * ca;
+  }
+  R.camera.lookAt(R.cl[0], R.cl[1], R.cl[2]);
+  if (Math.abs(R.camera.fov - R.cf) > 0.01) {
+    R.camera.fov = R.cf; R.camera.updateProjectionMatrix();
+  }
+
+  /* MAJ DOM seulement quand la valeur change (anti-jank) */
+  const alt = Math.max(Math.round(R.cp[1] * 0.5), 2);
+  if (alt !== R.lastAlt) { R.lastAlt = alt; altVal.textContent = alt + ' m'; }
+
+  for (let i = 0; i < R.uniforms.length; i++) R.uniforms[i].value = time;
+
+  const fade = Math.min(Math.max((R.cp[1] - 150) / 150, 0), 1);
+  for (let i = 0; i < R.clouds.length; i++) {
+    const c = R.clouds[i];
+    const o = c.userData.base * fade;
+    c.material.opacity = o;
+    c.visible = o > 0.03;
+    if (motionOK && c.visible) {
+      c.position.x += c.userData.speed * 0.02;
+      if (c.position.x > 900) c.position.x = -900;
+    }
+  }
+
+  if (motionOK) {
+    for (let i = 0; i < R.shoulders.length; i++) {
+      R.shoulders[i].rotation.x = 0.92 + Math.sin(time * 2.4 + R.shoulders[i].userData.phase) * 0.13;
+    }
+    for (let i = 0; i < R.elbows.length; i++) {
+      R.elbows[i].rotation.x = 1.38 + Math.sin(time * 2.4 + R.elbows[i].userData.phase + 0.8) * 0.12;
+    }
+    if (R.buste) R.buste.rotation.x = -0.34 + Math.sin(time * 2.4 + Math.PI / 2) * 0.045;
+    if (R.clientTorse) { const b = 1 + Math.sin(time * 1.1) * 0.015; R.clientTorse.scale.set(1, b, b); }
+    for (let i = 0; i < R.sways.length; i++) {
+      R.sways[i].rotation.z = Math.sin(time * 0.7 + R.sways[i].userData.phase) * 0.05;
+    }
+  }
+
+  R.renderer.render(R.scene, R.camera);
+}
+
+addEventListener('resize', () => {
+  if (!mode3D) return;
+  R.camera.aspect = innerWidth / innerHeight;
+  R.camera.updateProjectionMatrix();
+  R.renderer.setSize(innerWidth, innerHeight);
+});
+
+init3D();
+
+/* ══════════════════════════════════════════════════════════════
+   MODE B — VIDÉO IA SCRUBBÉE AU SCROLL (assets/videos/descente.mp4)
+   ══════════════════════════════════════════════════════════════ */
+const scrub = document.getElementById('scrubVideo');
+let modeVideo = false;
+scrub.addEventListener('canplaythrough', () => {
+  modeVideo = true;
+  scrub.pause();
+  scrub.classList.add('on');
+  canvas3d.classList.remove('on');
+  document.getElementById('altitude').style.visibility = 'hidden';
+}, { once: true });
+scrub.load();
+
+(function tickScrub() {
+  requestAnimationFrame(tickScrub);
+  if (!modeVideo || !scrub.duration) return;
+  const target = progress * Math.max(scrub.duration - 0.05, 0);
+  if (Math.abs(scrub.currentTime - target) > 0.03) {
+    scrub.currentTime += (target - scrub.currentTime) * 0.3;
+  }
+})();
+
+/* ══════════════════════════════════════════════════════════════
+   I18N — 7 LANGUES (fr en it ru uk ar ja)
+   ✏️ Modifiez les textes ici ; le mail envoyé à Jordan reste en FR.
+   ══════════════════════════════════════════════════════════════ */
+const I18N = {
+fr:{"hero.kicker":"Masseur à domicile · Côte d'Azur","hero.t1":"Massage","hero.t2":"à domicile","hero.s1":"La détente vient à vous.","hero.s2":"De la mer à la forêt, descendez jusqu'à la table.","hero.cta1":"Réserver · 100\u00A0€\u00A0/\u00A0h","hero.cta2":"Les 7 massages","dom.kicker":"Chez vous","dom.t1":"À domicile,","dom.t2":"vraiment.","dom.p1":"J'arrive avec la table professionnelle, les huiles chaudes et le linge. Vous n'avez rien à préparer : en dix minutes, votre salon, votre terrasse ou le bord de votre piscine devient un espace de soin.","dom.p2":"Villas, appartements, hôtels et bateaux — le déplacement est inclus dans le tarif.","mas.kicker":"La carte","mas.t1":"Sept massages","mas.heure":"/ heure","mas.note1":"Tarif unique, déplacement inclus · 1 h 30 → 150 € · 2 h → 200 €","m1":"Californien","d1":"Longues manœuvres enveloppantes à l'huile chaude. La référence de la détente profonde.","m2":"Balinais","d2":"Pressions appuyées, lissages et étirements hérités de la tradition indonésienne.","m3":"Suédois","d3":"Massage musculaire tonique : dénoue les tensions et relance la récupération.","m4":"Deep tissue","d4":"Travail lent et profond des tissus, pour les sportifs et les tensions chroniques.","m5":"Shirotchampi","d5":"Massage crânien indien : cuir chevelu, nuque et épaules. Idéal contre le stress.","m6":"Pierres chaudes","d6":"La chaleur des pierres volcaniques diffuse un relâchement musculaire total.","m7":"Réflexologie plantaire","d7":"Stimulation des zones réflexes du pied pour rééquilibrer l'ensemble du corps.","prixh":"100\u00A0€ / h","mas.note2":"Chaque soin est ajusté à vos besoins après un court échange en début de séance.","arr.kicker":"Vous y êtes","arr.t1":"Massage","arr.t2":"à domicile","arr.t3":"Côte d'Azur","arr.cta":"Réserver\u00A0↓","res.kicker":"Réservation","res.t1":"Réserver","res.lead":"Votre demande est envoyée directement par e-mail à Jordan, qui vous confirme le créneau sous 24 h.","f.nom":"Nom et prénom","f.tel":"Téléphone","f.email":"E-mail","f.ville":"Ville / adresse du massage","f.massage":"Massage souhaité","f.duree":"Durée","f.date":"Date souhaitée","f.heure":"Heure souhaitée","f.msg":"Message (facultatif)","ph.nom":"Votre nom","ph.email":"vous@exemple.fr","ph.ville":"Ex. Menton, bord de mer","ph.msg":"Précisions : étage, digicode, zone à travailler, première séance…","o60":"1 h — 100 €","o90":"1 h 30 — 150 €","o120":"2 h — 200 €","f.btn":"Envoyer la demande","f.total":"Total estimé :","f.mailto":"ou ouvrir dans ma messagerie","res.direct":"Ou directement :","ui.scroll":"Scroll","ui.alt":"Altitude","ui.cote":"Côte d'Azur","gal.kicker":"En vrai, chez mes clients","gal.btn":"Photos & vidéos","foot.role":"Masseur à domicile · Côte d'Azur","st.ok":"✓ Demande envoyée. Jordan vous confirme le créneau sous 24 h.","st.demo":"Mode démo : l'adresse de réception n'est pas encore configurée (bloc CONFIG au début du script). Votre messagerie s'est ouverte avec la demande pré-remplie.","st.fail":"Le service d'envoi n'a pas répondu — votre messagerie s'est ouverte avec la demande pré-remplie, il ne reste qu'à cliquer sur Envoyer."},
+en:{"hero.kicker":"Home massage therapist · French Riviera","hero.t1":"Massage","hero.t2":"at home","hero.s1":"Relaxation comes to you.","hero.s2":"From the sea to the forest — scroll down to the table.","hero.cta1":"Book · €100\u00A0/\u00A0h","hero.cta2":"The 7 massages","dom.kicker":"At your place","dom.t1":"At home,","dom.t2":"for real.","dom.p1":"I arrive with the professional table, warm oils and linens. Nothing to prepare: within ten minutes your living room, terrace or poolside becomes a treatment space.","dom.p2":"Villas, apartments, hotels and yachts — travel is included in the price.","mas.kicker":"The menu","mas.t1":"Seven massages","mas.heure":"/ hour","mas.note1":"One flat rate, travel included · 1 h 30 → €150 · 2 h → €200","m1":"Californian","d1":"Long, enveloping strokes with warm oil. The classic deep-relaxation massage.","m2":"Balinese","d2":"Firm pressure, gliding strokes and stretches from the Indonesian tradition.","m3":"Swedish","d3":"Invigorating muscle work: releases tension and boosts recovery.","m4":"Deep tissue","d4":"Slow, deep tissue work for athletes and chronic tension.","m5":"Shirotchampi","d5":"Indian head massage: scalp, neck and shoulders. Ideal against stress.","m6":"Hot stones","d6":"The warmth of volcanic stones brings total muscle release.","m7":"Foot reflexology","d7":"Stimulation of the foot's reflex zones to rebalance the whole body.","prixh":"€100 / h","mas.note2":"Every treatment is tailored to you after a short chat at the start of the session.","arr.kicker":"You have arrived","arr.t1":"Massage","arr.t2":"at home","arr.t3":"French Riviera","arr.cta":"Book\u00A0↓","res.kicker":"Booking","res.t1":"Book","res.lead":"Your request is emailed directly to Jordan, who confirms your slot within 24 h.","f.nom":"Full name","f.tel":"Phone","f.email":"Email","f.ville":"City / massage address","f.massage":"Massage","f.duree":"Duration","f.date":"Preferred date","f.heure":"Preferred time","f.msg":"Message (optional)","ph.nom":"Your name","ph.email":"you@example.com","ph.ville":"E.g. Menton, seafront","ph.msg":"Details: floor, door code, areas to focus on, first session…","o60":"1 h — €100","o90":"1 h 30 — €150","o120":"2 h — €200","f.btn":"Send request","f.total":"Estimated total:","f.mailto":"or open in my email app","res.direct":"Or directly:","ui.scroll":"Scroll","ui.alt":"Altitude","ui.cote":"French Riviera","gal.kicker":"Real sessions, at my clients' homes","gal.btn":"Photos & videos","foot.role":"Home massage therapist · French Riviera","st.ok":"✓ Request sent. Jordan will confirm your slot within 24 h.","st.demo":"Demo mode: the receiving email address is not configured yet (CONFIG block at the top of the script). Your email app has opened with the pre-filled request.","st.fail":"The sending service did not respond — your email app has opened with the pre-filled request; just press Send."},
+it:{"hero.kicker":"Massaggiatore a domicilio · Costa Azzurra","hero.t1":"Massaggi","hero.t2":"a domicilio","hero.s1":"Il relax viene da te.","hero.s2":"Dal mare alla foresta, scendi fino al lettino.","hero.cta1":"Prenota · 100\u00A0€\u00A0/\u00A0h","hero.cta2":"I 7 massaggi","dom.kicker":"Da te","dom.t1":"A domicilio,","dom.t2":"davvero.","dom.p1":"Arrivo con lettino professionale, oli caldi e biancheria. Non devi preparare nulla: in dieci minuti il tuo salotto, la terrazza o il bordo piscina diventa uno spazio di cura.","dom.p2":"Ville, appartamenti, hotel e barche — lo spostamento è incluso nel prezzo.","mas.kicker":"Il menu","mas.t1":"Sette massaggi","mas.heure":"/ ora","mas.note1":"Tariffa unica, spostamento incluso · 1 h 30 → 150 € · 2 h → 200 €","m1":"Californiano","d1":"Manovre lunghe e avvolgenti con olio caldo. Il riferimento del relax profondo.","m2":"Balinese","d2":"Pressioni decise, sfioramenti e allungamenti della tradizione indonesiana.","m3":"Svedese","d3":"Massaggio muscolare tonico: scioglie le tensioni e favorisce il recupero.","m4":"Deep tissue","d4":"Lavoro lento e profondo dei tessuti, per sportivi e tensioni croniche.","m5":"Shirotchampi","d5":"Massaggio indiano della testa: cuoio capelluto, collo e spalle. Ideale contro lo stress.","m6":"Pietre calde","d6":"Il calore delle pietre vulcaniche dona un rilassamento muscolare totale.","m7":"Riflessologia plantare","d7":"Stimolazione delle zone riflesse del piede per riequilibrare tutto il corpo.","prixh":"100\u00A0€ / h","mas.note2":"Ogni trattamento viene adattato alle tue esigenze dopo un breve scambio a inizio seduta.","arr.kicker":"Ci sei","arr.t1":"Massaggi","arr.t2":"a domicilio","arr.t3":"Costa Azzurra","arr.cta":"Prenota\u00A0↓","res.kicker":"Prenotazione","res.t1":"Prenota","res.lead":"La tua richiesta viene inviata via e-mail direttamente a Jordan, che conferma l'orario entro 24 h.","f.nom":"Nome e cognome","f.tel":"Telefono","f.email":"E-mail","f.ville":"Città / indirizzo del massaggio","f.massage":"Massaggio desiderato","f.duree":"Durata","f.date":"Data desiderata","f.heure":"Ora desiderata","f.msg":"Messaggio (facoltativo)","ph.nom":"Il tuo nome","ph.email":"tu@esempio.it","ph.ville":"Es. Mentone, lungomare","ph.msg":"Dettagli: piano, citofono, zone da trattare, prima seduta…","o60":"1 h — 100 €","o90":"1 h 30 — 150 €","o120":"2 h — 200 €","f.btn":"Invia la richiesta","f.total":"Totale stimato:","f.mailto":"oppure apri nella tua e-mail","res.direct":"Oppure direttamente:","ui.scroll":"Scroll","ui.alt":"Altitudine","ui.cote":"Costa Azzurra","gal.kicker":"Dal vero, a casa dei miei clienti","gal.btn":"Foto e video","foot.role":"Massaggiatore a domicilio · Costa Azzurra","st.ok":"✓ Richiesta inviata. Jordan conferma l'orario entro 24 h.","st.demo":"Modalità demo: l'indirizzo di ricezione non è ancora configurato (blocco CONFIG all'inizio dello script). La tua e-mail si è aperta con la richiesta precompilata.","st.fail":"Il servizio di invio non ha risposto — la tua e-mail si è aperta con la richiesta precompilata: basta premere Invia."},
+ru:{"hero.kicker":"Массажист с выездом · Лазурный Берег","hero.t1":"Массаж","hero.t2":"на дому","hero.s1":"Релакс приезжает к вам.","hero.s2":"От моря через лес — спуститесь к столу.","hero.cta1":"Забронировать · 100\u00A0€\u00A0/\u00A0час","hero.cta2":"7 видов массажа","dom.kicker":"У вас дома","dom.t1":"На дому —","dom.t2":"по-настоящему.","dom.p1":"Я приезжаю с профессиональным столом, тёплыми маслами и бельём. Вам ничего не нужно готовить: за десять минут ваша гостиная, терраса или бортик бассейна превращаются в пространство для ухода.","dom.p2":"Виллы, квартиры, отели и яхты — выезд включён в стоимость.","mas.kicker":"Меню","mas.t1":"Семь массажей","mas.heure":"/ час","mas.note1":"Единый тариф, выезд включён · 1 ч 30 мин → 150 € · 2 ч → 200 €","m1":"Калифорнийский","d1":"Длинные обволакивающие движения с тёплым маслом. Классика глубокого расслабления.","m2":"Балийский","d2":"Глубокие нажатия, разглаживания и растяжки индонезийской традиции.","m3":"Шведский","d3":"Тонизирующий мышечный массаж: снимает напряжение и ускоряет восстановление.","m4":"Глубокотканевый","d4":"Медленная глубокая проработка тканей — для спортсменов и хронического напряжения.","m5":"Широчампи","d5":"Индийский массаж головы: кожа головы, шея и плечи. Идеален против стресса.","m6":"Горячие камни","d6":"Тепло вулканических камней даёт полное мышечное расслабление.","m7":"Рефлексология стоп","d7":"Стимуляция рефлекторных зон стопы для баланса всего тела.","prixh":"100\u00A0€ / час","mas.note2":"Каждый сеанс адаптируется под вас после короткой беседы в начале.","arr.kicker":"Вы на месте","arr.t1":"Массаж","arr.t2":"на дому","arr.t3":"Лазурный Берег","arr.cta":"Забронировать\u00A0↓","res.kicker":"Бронирование","res.t1":"Запись","res.lead":"Ваша заявка отправляется Жордану напрямую по e-mail — он подтвердит время в течение 24 ч.","f.nom":"Имя и фамилия","f.tel":"Телефон","f.email":"E-mail","f.ville":"Город / адрес массажа","f.massage":"Вид массажа","f.duree":"Длительность","f.date":"Желаемая дата","f.heure":"Желаемое время","f.msg":"Сообщение (необязательно)","ph.nom":"Ваше имя","ph.email":"vash@example.com","ph.ville":"Напр. Ментона, у моря","ph.msg":"Детали: этаж, домофон, проблемные зоны, первый сеанс…","o60":"1 ч — 100 €","o90":"1 ч 30 мин — 150 €","o120":"2 ч — 200 €","f.btn":"Отправить заявку","f.total":"Итого:","f.mailto":"или открыть в почте","res.direct":"Или напрямую:","ui.scroll":"Скролл","ui.alt":"Высота","ui.cote":"Лазурный Берег","gal.kicker":"Вживую, у моих клиентов","gal.btn":"Фото и видео","foot.role":"Массажист с выездом · Лазурный Берег","st.ok":"✓ Заявка отправлена. Жордан подтвердит время в течение 24 ч.","st.demo":"Демо-режим: адрес получателя ещё не настроен (блок CONFIG в начале скрипта). Почта открылась с готовой заявкой.","st.fail":"Сервис отправки не ответил — почта открылась с готовой заявкой, осталось нажать «Отправить»."},
+uk:{"hero.kicker":"Масажист із виїздом · Лазурове узбережжя","hero.t1":"Масаж","hero.t2":"вдома","hero.s1":"Релакс приїжджає до вас.","hero.s2":"Від моря через ліс — спустіться до столу.","hero.cta1":"Забронювати · 100\u00A0€\u00A0/\u00A0год","hero.cta2":"7 видів масажу","dom.kicker":"У вас вдома","dom.t1":"Вдома —","dom.t2":"по-справжньому.","dom.p1":"Я приїжджаю з професійним столом, теплими оліями та білизною. Вам нічого не треба готувати: за десять хвилин ваша вітальня, тераса чи бортик басейну стають простором для догляду.","dom.p2":"Вілли, квартири, готелі та яхти — виїзд включено у вартість.","mas.kicker":"Меню","mas.t1":"Сім масажів","mas.heure":"/ год","mas.note1":"Єдиний тариф, виїзд включено · 1 год 30 хв → 150 € · 2 год → 200 €","m1":"Каліфорнійський","d1":"Довгі обгортаючі рухи з теплою олією. Класика глибокого розслаблення.","m2":"Балійський","d2":"Глибокі натискання, розгладжування та розтяжки індонезійської традиції.","m3":"Шведський","d3":"Тонізуючий м'язовий масаж: знімає напруження та прискорює відновлення.","m4":"Глибокотканинний","d4":"Повільна глибока робота з тканинами — для спортсменів і хронічного напруження.","m5":"Широчампі","d5":"Індійський масаж голови: шкіра голови, шия та плечі. Ідеальний проти стресу.","m6":"Гарячі камені","d6":"Тепло вулканічного каміння дарує повне м'язове розслаблення.","m7":"Рефлексологія стоп","d7":"Стимуляція рефлекторних зон стопи для балансу всього тіла.","prixh":"100\u00A0€ / год","mas.note2":"Кожен сеанс адаптується під вас після короткої розмови на початку.","arr.kicker":"Ви на місці","arr.t1":"Масаж","arr.t2":"вдома","arr.t3":"Лазурове узбережжя","arr.cta":"Забронювати\u00A0↓","res.kicker":"Бронювання","res.t1":"Запис","res.lead":"Ваш запит надсилається Жордану напряму на e-mail — він підтвердить час протягом 24 год.","f.nom":"Ім'я та прізвище","f.tel":"Телефон","f.email":"E-mail","f.ville":"Місто / адреса масажу","f.massage":"Вид масажу","f.duree":"Тривалість","f.date":"Бажана дата","f.heure":"Бажаний час","f.msg":"Повідомлення (необов'язково)","ph.nom":"Ваше ім'я","ph.email":"vash@example.com","ph.ville":"Напр. Ментон, біля моря","ph.msg":"Деталі: поверх, домофон, проблемні зони, перший сеанс…","o60":"1 год — 100 €","o90":"1 год 30 хв — 150 €","o120":"2 год — 200 €","f.btn":"Надіслати запит","f.total":"Разом:","f.mailto":"або відкрити в пошті","res.direct":"Або напряму:","ui.scroll":"Скрол","ui.alt":"Висота","ui.cote":"Лазурове узбережжя","gal.kicker":"Наживо, у моїх клієнтів","gal.btn":"Фото та відео","foot.role":"Масажист із виїздом · Лазурове узбережжя","st.ok":"✓ Запит надіслано. Жордан підтвердить час протягом 24 год.","st.demo":"Демо-режим: адресу отримувача ще не налаштовано (блок CONFIG на початку скрипта). Пошта відкрилася з готовим запитом.","st.fail":"Сервіс надсилання не відповів — пошта відкрилася з готовим запитом, лишилося натиснути «Надіслати»."},
+ar:{"hero.kicker":"مدلّك متنقّل · الريفييرا الفرنسية","hero.t1":"مساج","hero.t2":"في منزلك","hero.s1":"الاسترخاء يأتي إليك.","hero.s2":"من البحر إلى الغابة، انزل حتى الطاولة.","hero.cta1":"احجز · 100\u00A0€\u00A0/ الساعة","hero.cta2":"أنواع المساج السبعة","dom.kicker":"عندك","dom.t1":"في منزلك،","dom.t2":"حقًّا.","dom.p1":"أصل ومعي الطاولة الاحترافية والزيوت الدافئة والمناشف. لا تحتاج إلى تحضير أي شيء: خلال عشر دقائق يتحوّل صالونك أو شرفتك أو حافة مسبحك إلى مساحة للعناية.","dom.p2":"فيلات وشقق وفنادق ويخوت — التنقّل مشمول في السعر.","mas.kicker":"القائمة","mas.t1":"سبعة أنواع من المساج","mas.heure":"/ الساعة","mas.note1":"سعر موحّد يشمل التنقّل · ساعة ونصف ← 150 € · ساعتان ← 200 €","m1":"كاليفورني","d1":"حركات طويلة مغلِّفة بزيت دافئ. المرجع في الاسترخاء العميق.","m2":"بالي","d2":"ضغطات عميقة وتمليس وتمدّدات من التقاليد الإندونيسية.","m3":"سويدي","d3":"مساج عضلي منشّط: يفكّ التوتر ويسرّع الاستشفاء.","m4":"الأنسجة العميقة","d4":"عمل بطيء وعميق على الأنسجة، للرياضيين وللتوتر المزمن.","m5":"شيروتشامبي","d5":"مساج الرأس الهندي: فروة الرأس والرقبة والكتفان. مثالي ضد التوتر.","m6":"الحجارة الساخنة","d6":"دفء الحجارة البركانية يمنح استرخاءً عضليًّا كاملًا.","m7":"رفلكسولوجيا القدم","d7":"تحفيز مناطق الانعكاس في القدم لإعادة توازن الجسم كلّه.","prixh":"100\u00A0€ / الساعة","mas.note2":"تُكيَّف كل جلسة حسب احتياجك بعد حديث قصير في البداية.","arr.kicker":"لقد وصلت","arr.t1":"مساج","arr.t2":"في منزلك","arr.t3":"الريفييرا الفرنسية","arr.cta":"احجز\u00A0↓","res.kicker":"الحجز","res.t1":"احجز","res.lead":"يُرسَل طلبك مباشرة بالبريد الإلكتروني إلى جوردان، وسيؤكد الموعد خلال 24 ساعة.","f.nom":"الاسم الكامل","f.tel":"الهاتف","f.email":"البريد الإلكتروني","f.ville":"المدينة / عنوان المساج","f.massage":"نوع المساج","f.duree":"المدة","f.date":"التاريخ المطلوب","f.heure":"الوقت المطلوب","f.msg":"رسالة (اختياري)","ph.nom":"اسمك","ph.email":"you@example.com","ph.ville":"مثال: مونتون، قرب البحر","ph.msg":"تفاصيل: الطابق، رمز الباب، المناطق المطلوبة، أول جلسة…","o60":"ساعة — 100 €","o90":"ساعة ونصف — 150 €","o120":"ساعتان — 200 €","f.btn":"إرسال الطلب","f.total":"الإجمالي:","f.mailto":"أو الفتح في بريدك","res.direct":"أو مباشرة:","ui.scroll":"مرّر","ui.alt":"الارتفاع","ui.cote":"الريفييرا الفرنسية","gal.kicker":"من جلسات حقيقية عند عملائي","gal.btn":"صور وفيديوهات","foot.role":"مدلّك متنقّل · الريفييرا الفرنسية","st.ok":"✓ تم إرسال الطلب. سيؤكد جوردان الموعد خلال 24 ساعة.","st.demo":"وضع تجريبي: بريد الاستلام غير مُعدّ بعد (كتلة CONFIG في بداية السكربت). فُتح بريدك مع الطلب المعبّأ مسبقًا.","st.fail":"لم يستجب خادم الإرسال — فُتح بريدك مع الطلب المعبّأ مسبقًا، يبقى فقط الضغط على إرسال."},
+ja:{"hero.kicker":"出張マッサージ師 · コート・ダジュール","hero.t1":"出張","hero.t2":"マッサージ","hero.s1":"くつろぎが、あなたのもとへ。","hero.s2":"海から森へ、スクロールしてテーブルまで。","hero.cta1":"予約する · 100€\u00A0/\u00A0時","hero.cta2":"7つのマッサージ","dom.kicker":"ご自宅で","dom.t1":"ご自宅で、","dom.t2":"本当に。","dom.p1":"プロ仕様のテーブル、温かいオイル、リネンを持参します。準備は一切不要。10分でリビングもテラスもプールサイドも、癒やしの空間に変わります。","dom.p2":"ヴィラ、アパルトマン、ホテル、船まで — 出張費は料金に含まれています。","mas.kicker":"メニュー","mas.t1":"7つのマッサージ","mas.heure":"/ 時間","mas.note1":"一律料金・出張費込み · 1時間30分 → 150€ · 2時間 → 200€","m1":"カリフォルニアン","d1":"温かいオイルで包み込むロングストローク。深いリラクゼーションの定番。","m2":"バリニーズ","d2":"インドネシア伝統の、しっかりした圧とストレッチ。","m3":"スウェディッシュ","d3":"筋肉をほぐすマッサージ。緊張を解き、回復を促します。","m4":"ディープティシュー","d4":"組織へのゆっくり深いアプローチ。スポーツや慢性のこりに。","m5":"シロチャンピ","d5":"インド式ヘッドマッサージ。頭皮・首・肩に。ストレス対策に最適。","m6":"ホットストーン","d6":"火山石の温もりが全身の筋肉を解き放ちます。","m7":"足つぼリフレクソロジー","d7":"足の反射区を刺激し、全身のバランスを整えます。","prixh":"100€ / 時","mas.note2":"施術前の短いカウンセリングで、内容をあなたに合わせて調整します。","arr.kicker":"ようこそ","arr.t1":"出張","arr.t2":"マッサージ","arr.t3":"コート・ダジュール","arr.cta":"予約する\u00A0↓","res.kicker":"ご予約","res.t1":"予約","res.lead":"ご依頼はジョルダンへ直接メールで送信され、24時間以内に日時を確定します。","f.nom":"お名前","f.tel":"電話番号","f.email":"メールアドレス","f.ville":"施術先の街・住所","f.massage":"ご希望のマッサージ","f.duree":"時間","f.date":"ご希望日","f.heure":"ご希望時刻","f.msg":"メッセージ（任意）","ph.nom":"お名前","ph.email":"you@example.com","ph.ville":"例：マントン、海沿い","ph.msg":"補足：階数、暗証番号、気になる部位、初回など…","o60":"1時間 — 100€","o90":"1時間30分 — 150€","o120":"2時間 — 200€","f.btn":"送信する","f.total":"合計：","f.mailto":"またはメールアプリで開く","res.direct":"または直接：","ui.scroll":"スクロール","ui.alt":"高度","ui.cote":"コート・ダジュール","gal.kicker":"お客様のご自宅での実際の施術","gal.btn":"フォト＆ビデオ","foot.role":"出張マッサージ師 · コート・ダジュール","st.ok":"✓ 送信しました。ジョルダンが24時間以内に日時を確定します。","st.demo":"デモモード：受信メールアドレスが未設定です（スクリプト冒頭のCONFIG）。下書き入りでメールアプリが開きました。","st.fail":"送信サービスが応答しませんでした — 下書き入りでメールアプリが開きました。送信を押すだけです。"}
+};
+/* FIN I18N */
+let LANG = 'fr';
+const tr = k => (I18N[LANG] && I18N[LANG][k] != null) ? I18N[LANG][k] : (I18N.fr[k] || '');
+
+/* Découpe des titres : par caractère — par MOTS en arabe, pour ne
+   pas casser les ligatures de l'écriture cursive. */
+function resplitMega() {
+  document.querySelectorAll('.mega').forEach(t => {
+    t.querySelectorAll('.line').forEach(line => {
+      const txt = line.textContent;
+      line.textContent = '';
+      const tokens = (LANG === 'ar') ? txt.split(/(\s+)/) : Array.from(txt);
+      for (const c of tokens) {
+        if (!c) continue;
+        const sp = document.createElement('span');
+        sp.className = 'ch'; sp.textContent = c;
+        line.appendChild(sp);
+      }
+    });
+  });
+}
+resplitMega();
+
+function initSectionAnims() {
+  panels.slice(1).forEach(p => {
+    const chs = p.querySelectorAll('.ch');
+    if (chs.length) gsap.from(chs, {
+      yPercent: 130, duration: 1.1, stagger: 0.03, ease: 'power4.out',
+      scrollTrigger: { trigger: p, start: 'top 72%' }
+    });
+    const items = p.querySelectorAll('[data-reveal]');
+    if (items.length) gsap.from(items, {
+      y: 44, opacity: 0, duration: 0.95, stagger: 0.08, ease: 'power3.out',
+      scrollTrigger: { trigger: p, start: 'top 62%' }
+    });
+  });
+}
+
+if (window.gsap && window.ScrollTrigger && motionOK) {
+  gsap.registerPlugin(ScrollTrigger);
+  gsap.set(['.side-menu', '.scroll-progress'], { visibility: 'visible' });
+
+  gsap.timeline({ defaults: { ease: 'power4.out' } })
+    .from('.side-menu', { x: -80, opacity: 0, duration: 1, ease: 'power3.out' })
+    .from('#hero .ch', { yPercent: 130, duration: 1.4, stagger: 0.045 }, '-=0.5')
+    .from('#hero .kicker', { opacity: 0, y: 20, duration: 0.8, ease: 'power3.out' }, '-=1.1')
+    .from('#hero .mega-name', { opacity: 0, y: 24, duration: 0.9, ease: 'power3.out' }, '-=1.0')
+    .from('#hero .subtitle-line', { y: 50, opacity: 0, duration: 1, stagger: 0.2, ease: 'power3.out' }, '-=0.9')
+    .from('#hero .cta-row', { y: 30, opacity: 0, duration: 0.8, ease: 'power3.out' }, '-=0.6')
+    .from('.scroll-progress', { y: 40, opacity: 0, duration: 1, ease: 'power2.out' }, '-=0.5');
+
+  initSectionAnims();
+} else {
+  document.querySelectorAll('.side-menu, .scroll-progress')
+    .forEach(el => el.style.visibility = 'visible');
+}
+
+/* ── Changement de langue ── */
+function appliquerLangue(l) {
+  if (!I18N[l]) return;
+  LANG = l;
+  document.documentElement.lang = l;
+  document.documentElement.dir = (l === 'ar') ? 'rtl' : 'ltr';
+  document.querySelectorAll('[data-i18n]').forEach(e => {
+    const v = tr(e.dataset.i18n);
+    if (v) e.textContent = v;
+  });
+  document.querySelectorAll('[data-i18n-ph]').forEach(e => {
+    const v = tr(e.dataset.i18nPh);
+    if (v) e.placeholder = v;
+  });
+  const selM = document.getElementById('massage');
+  ['m1','m2','m3','m4','m5','m6','m7'].forEach((k, i) => {
+    if (selM.options[i]) selM.options[i].textContent = tr(k);
+  });
+  const selD = document.getElementById('duree');
+  ['o60','o90','o120'].forEach((k, i) => {
+    if (selD.options[i]) selD.options[i].textContent = tr(k);
+  });
+  document.getElementById('langCur').textContent = l.toUpperCase();
+  document.querySelectorAll('.lang-menu button').forEach(b =>
+    b.classList.toggle('actif', b.dataset.lang === l));
+  resplitMega();
+  if (window.gsap && window.ScrollTrigger && motionOK) {
+    ScrollTrigger.getAll().forEach(t2 => t2.kill());
+    initSectionAnims();
+  }
+  if (typeof majMailto === 'function') majMailto();
+}
+const langSwitch = document.getElementById('langSwitch');
+document.getElementById('langBtn').addEventListener('click', e => {
+  e.stopPropagation();
+  langSwitch.classList.toggle('open');
+});
+document.querySelectorAll('.lang-menu button').forEach(b => {
+  b.addEventListener('click', () => {
+    langSwitch.classList.remove('open');
+    appliquerLangue(b.dataset.lang);
+  });
+});
+addEventListener('click', () => langSwitch.classList.remove('open'));
+
+/* ══════════════════════════════════════════════════════════════
+   FORMULAIRE DE RÉSERVATION → e-mail direct à Jordan (FormSubmit)
+   ══════════════════════════════════════════════════════════════ */
+const form        = document.getElementById('bookingForm');
+const btn         = document.getElementById('btnEnvoyer');
+const statusBox   = document.getElementById('formStatus');
+const duree       = document.getElementById('duree');
+const prixAffiche = document.getElementById('prixAffiche');
+const mailtoLink  = document.getElementById('mailtoLink');
+const dateInput   = document.getElementById('date');
+
+dateInput.min = new Date().toISOString().slice(0, 10);
+
+function calcPrix() { return Math.round((parseInt(duree.value, 10) || 60) / 60 * 100); }
+const DUREE_FR = { "60": "1 h (100 €)", "90": "1 h 30 (150 €)", "120": "2 h (200 €)" };
+function dureeFR() { return DUREE_FR[duree.value] || duree.value + " min"; }
+function donnees() {
+  const d = Object.fromEntries(new FormData(form).entries());
+  d.prix = calcPrix() + ' €';
+  return d;
+}
+function corpsMail(d) {
+  return [
+    'Bonjour Jordan,', '',
+    'Demande de réservation depuis le site :', '',
+    '• Nom : ' + (d.nom || ''),
+    '• Téléphone : ' + (d.telephone || ''),
+    '• E-mail : ' + (d.email || ''),
+    '• Lieu : ' + (d.ville || ''),
+    '• Massage : ' + (d.massage || ''),
+    '• Durée : ' + dureeFR(),
+    '• Date : ' + (d.date || '') + ' à ' + (d.heure || ''),
+    '', 'Message :', (d.message || '—'), ''
+  ].join('\n');
+}
+function majMailto() {
+  const d = donnees();
+  mailtoLink.href = 'mailto:' + CONFIG.email +
+    '?subject=' + encodeURIComponent('Réservation massage — ' + (d.nom || 'site web')) +
+    '&body=' + encodeURIComponent(corpsMail(d));
+}
+function majPrix() { prixAffiche.textContent = calcPrix() + ' €'; majMailto(); }
+function showStatus(msg, type) { statusBox.textContent = msg; statusBox.className = 'status ' + type; }
+
+duree.addEventListener('change', majPrix);
+form.addEventListener('input', majMailto);
+majPrix();
+
+form.addEventListener('submit', async e => {
+  e.preventDefault();
+  if (!form.reportValidity()) return;
+  const d = donnees();
+  majMailto();
+
+  if (DEMO) {
+    window.location.href = mailtoLink.href;
+    showStatus(tr('st.demo'), 'info');
+    return;
+  }
+
+  btn.disabled = true;
+  const label = btn.textContent;
+  btn.textContent = 'Envoi…';
+  try {
+    const r = await fetch('https://formsubmit.co/ajax/' + encodeURIComponent(CONFIG.email), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({
+        _subject: 'Réservation massage — ' + d.nom + ' — ' + d.date,
+        _template: 'table',
+        _captcha: 'false',
+        'Nom': d.nom, 'Téléphone': d.telephone, 'E-mail': d.email,
+        'Lieu': d.ville, 'Massage': d.massage, 'Durée': dureeFR(),
+        'Prix': d.prix, 'Date': d.date, 'Heure': d.heure,
+        'Message': d.message || '—'
+      })
+    });
+    if (!r.ok) throw new Error(r.status);
+    showStatus(tr('st.ok'), 'ok');
+    form.reset();
+    majPrix();
+  } catch (err) {
+    window.location.href = mailtoLink.href;
+    showStatus(tr('st.fail'), 'info');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
+  }
+});
+</script>
+</body>
+</html>
